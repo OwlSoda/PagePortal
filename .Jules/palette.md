@@ -24,3 +24,7 @@
 ## 2024-11-01 - Screen Reader Accessibility Labels
 **Learning:** Visual-only indicators (like cover images or generic action icons) are inaccessible to blind or low-vision users. Providing meaningful `contentDescription` attributes is essential for screen reader users to navigate the app effectively.
 **Action:** Always provide descriptive `contentDescription` values for interactive elements and decorative images that convey information. Avoid `null` descriptions unless the image is purely decorative and has no semantic meaning.
+
+## 2024-11-08 - Keyboard Action Upgrades
+**Learning:** For users navigating screens via software keyboards (e.g. mobile search), lacking `ImeAction.Search` turns the return key into an ambiguous return action instead of specifically invoking search, and leaves the keyboard cluttering the UI.
+**Action:** When implementing single-line `TextField`s utilized for searches, always apply `keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)` coupled with `keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() })` to intuitively close the keyboard upon completion.
