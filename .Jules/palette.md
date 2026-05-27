@@ -24,3 +24,7 @@
 ## 2024-11-01 - Screen Reader Accessibility Labels
 **Learning:** Visual-only indicators (like cover images or generic action icons) are inaccessible to blind or low-vision users. Providing meaningful `contentDescription` attributes is essential for screen reader users to navigate the app effectively.
 **Action:** Always provide descriptive `contentDescription` values for interactive elements and decorative images that convey information. Avoid `null` descriptions unless the image is purely decorative and has no semantic meaning.
+
+## 2025-01-20 - Search Input Keyboard Actions
+**Learning:** Forgetting to configure keyboard actions on search text fields leads to a poor mobile UX where the default "Return" key appears instead of a "Search" key, and tapping it does not dismiss the keyboard.
+**Action:** When implementing a search input in Jetpack Compose, always set `keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)` and `keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() })`. This provides an intuitive search button on the keyboard and ensures it behaves as users expect by dismissing itself upon execution.
