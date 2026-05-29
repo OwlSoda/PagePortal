@@ -25,6 +25,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.foundation.Image
@@ -41,6 +44,7 @@ fun ComicReaderScreen(
 ) {
     val state by viewModel.state.collectAsState()
     var showPageSlider by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
     var showSettings by remember { mutableStateOf(false) }
     
     LaunchedEffect(filePath, bookId) {
@@ -361,10 +365,25 @@ fun ComicReaderScreen(
                             label = { Text("Page") },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    focusManager.clearFocus()
+                                    jumpPage.toIntOrNull()?.let { page ->
+                                        if (page in 1..state.pageCount) {
+                                            viewModel.goToPage(page - 1)
+                                            showSettings = false
+                                        }
+                                    }
+                                }
+                            )
                         )
                         Button(
                             onClick = {
+                                focusManager.clearFocus()
                                 jumpPage.toIntOrNull()?.let { page ->
                                     if (page in 1..state.pageCount) {
                                         viewModel.goToPage(page - 1)
