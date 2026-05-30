@@ -62,6 +62,10 @@ import androidx.compose.material3.LocalContentColor
 import com.owlsoda.pageportal.ui.theme.PagePortalPlayerBackground
 import com.owlsoda.pageportal.ui.theme.PagePortalPlayerText
 import com.owlsoda.pageportal.ui.theme.PagePortalPurple
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
 import coil.compose.AsyncImage
 import com.owlsoda.pageportal.core.extensions.parseAuthors
 import com.owlsoda.pageportal.features.auth.LoginScreen
@@ -226,6 +230,8 @@ fun LibraryScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
+            val focusManager = LocalFocusManager.current
+
             // Search bar
             OutlinedTextField(
                 value = uiState.searchQuery,
@@ -242,7 +248,9 @@ fun LibraryScreen(
                         }
                     }
                 },
-                singleLine = true
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() })
             )
 
             AnimatedVisibility(
