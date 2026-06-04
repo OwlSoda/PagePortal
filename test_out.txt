@@ -1,0 +1,116 @@
+
+Welcome to Gradle 8.13!
+
+Here are the highlights of this release:
+ - Daemon JVM auto-provisioning
+ - Enhancements for Scala plugin and JUnit testing
+ - Improvements for build authors and plugin developers
+
+For more details see https://docs.gradle.org/8.13/release-notes.html
+
+Starting a Gradle Daemon (subsequent builds will be faster)
+> Task :app:checkKotlinGradlePluginConfigurationErrors
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugBuildConfig
+> Task :app:checkDebugAarMetadata
+> Task :app:processDebugNavigationResources
+> Task :app:generateDebugResValues
+> Task :app:compileDebugNavigationResources
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:mergeDebugResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :app:parseDebugLocalResources
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:processDebugManifestForPackage
+> Task :app:javaPreCompileDebug
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:processDebugResources
+> Task :app:kspDebugKotlin
+> Task :app:compileDebugKotlin
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/core/matching/MatchingEngine.kt:24:13 Variable 'gson' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/data/repository/LibraryRepository.kt:164:35 No cast needed
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/data/repository/SyncRepository.kt:63:107 Unnecessary non-null assertion (!!) on a non-null receiver of type Long
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/data/repository/SyncRepository.kt:103:77 Unnecessary non-null assertion (!!) on a non-null receiver of type Long
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/auth/LoginScreen.kt:63:9 Variable 'authService' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/book/BookDetailScreen.kt:50:9 Variable 'ctx' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/book/BookDetailScreen.kt:91:9 Variable 'animatedPrimaryContainer' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/book/BookDetailScreen.kt:171:29 Name shadowed: coverUrl
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/browse/EntityGridScreen.kt:34:5 Parameter 'currentType' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/comic/ComicReaderScreen.kt:64:32 Parameter 'index' is never used, could be renamed to _
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/comic/ComicReaderViewModel.kt:167:17 Variable 'currentPage' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/home/UnifiedHomeScreen.kt:51:5 Parameter 'onNavigateToService' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/library/LibraryScreen.kt:617:17 Name shadowed: selectedTab
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/library/LibraryScreen.kt:618:17 Name shadowed: isLocalTab
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/library/LibraryScreen.kt:651:5 Parameter 'viewModel' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/library/LibraryScreen.kt:801:5 Parameter 'onAuthorClick' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/player/AudiobookPlayerScreen.kt:82:46 Parameter 'change' is never used, could be renamed to _
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/player/AudiobookPlayerViewModel.kt:453:36 This is a delicate API and its use requires care. Make sure you fully read and understand documentation of the declaration that is marked as a delicate API.
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/player/AudiobookPlayerViewModel.kt:457:118 Unnecessary non-null assertion (!!) on a non-null receiver of type Long
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/ReaderScreen.kt:256:9 Variable 'chromeAlpha' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/ReaderScreen.kt:602:76 Elvis operator (?:) always returns the left operand of non-nullable type ImageVector
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/ReaderScreen.kt:684:40 Parameter 'result' is never used, could be renamed to _
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/ReaderScreen.kt:818:78 'VolumeUp: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.VolumeUp
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/ReaderScreen.kt:1196:5 Parameter 'isLiveSyncEnabled' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/ReaderScreen.kt:1197:5 Parameter 'onLiveSyncChanged' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/ReaderViewModel.kt:245:26 Variable 'book' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/ReaderViewModel.kt:261:49 Unnecessary safe call on a non-null receiver of type Long
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/ReaderViewModel.kt:405:35 Name shadowed: ctx
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/ReaderViewModel.kt:410:17 Variable 'hasSmilData' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/ReaderViewModel.kt:1079:13 Variable 'book' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/ReaderViewModel.kt:1217:56 Parameter 'totalSeconds' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/ReaderViewModel.kt:1358:32 This is a delicate API and its use requires care. Make sure you fully read and understand documentation of the declaration that is marked as a delicate API.
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/ReaderViewModel.kt:1361:115 Unnecessary non-null assertion (!!) on a non-null receiver of type Long
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/WebReaderEngine.kt:51:26 'setter for allowFileAccessFromFileURLs: Boolean' is deprecated. Deprecated in Java
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/WebReaderEngine.kt:52:26 'setter for allowUniversalAccessFromFileURLs: Boolean' is deprecated. Deprecated in Java
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/WebReaderScreen.kt:34:9 Variable 'context' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/WebReaderScreen.kt:183:33 'setter for allowFileAccessFromFileURLs: Boolean' is deprecated. Deprecated in Java
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/WebReaderScreen.kt:184:33 'setter for allowUniversalAccessFromFileURLs: Boolean' is deprecated. Deprecated in Java
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/reader/pdf/PdfViewer.kt:41:9 Variable 'context' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/service/ServiceScreen.kt:86:44 'Sort: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Sort
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/settings/MatchReviewScreen.kt:140:13 'Divider(Modifier = ..., Dp = ..., Color = ...): Unit' is deprecated. Renamed to HorizontalDivider
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/settings/ServerManagementScreen.kt:163:5 'Divider(Modifier = ..., Dp = ..., Color = ...): Unit' is deprecated. Renamed to HorizontalDivider
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/settings/SettingsScreen.kt:51:58 'MenuBook: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.MenuBook
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/settings/SettingsScreen.kt:685:5 Parameter 'state' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/settings/SettingsScreen.kt:766:5 Parameter 'state' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/settings/SettingsScreen.kt:775:34 'List: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.List
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/settings/SettingsScreen.kt:891:9 Variable 'updateState' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/settings/SettingsScreen.kt:893:9 Variable 'versionName' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/settings/SyncDiagnosticsScreen.kt:78:69 Unnecessary non-null assertion (!!) on a non-null receiver of type Long
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/settings/SyncDiagnosticsScreen.kt:230:42 'MenuBook: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.MenuBook
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/settings/storage/StorageManagementScreen.kt:47:44 'ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/testing/DefaultServiceValidator.kt:12:27 Variable 'latency' initializer is redundant
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/testing/ServiceTestScreen.kt:44:44 'ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/features/testing/ServiceTestViewModel.kt:43:82 Elvis operator (?:) always returns the left operand of non-nullable type String
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/navigation/PagePortalNavHost.kt:419:105 There is more than one label with such a name in this scope
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/reader/audio/AudioEqualizerManager.kt:82:13 Variable 'eq' is never used
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/reader/epub/EpubParser.kt:204:83 Unnecessary non-null assertion (!!) on a non-null receiver of type String
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/reader/epub/SmilParser.kt:62:57 Unnecessary non-null assertion (!!) on a non-null receiver of type String
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/reader/epub/SmilParser.kt:63:59 Unnecessary non-null assertion (!!) on a non-null receiver of type String
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/services/audiobookshelf/AudiobookshelfService.kt:361:41 Parameter 'ebook' is never used, could be renamed to _
+w: file:///app/app/src/main/java/com/owlsoda/pageportal/services/audiobookshelf/AudiobookshelfService.kt:402:13 Variable 'progress' is never used
+
+> Task :app:compileDebugJavaWithJavac
+> Task :app:hiltAggregateDepsDebug
+> Task :app:hiltJavaCompileDebug
+> Task :app:processDebugJavaRes
+> Task :app:bundleDebugClassesToCompileJar
+> Task :app:transformDebugClassesWithAsm
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:kspDebugUnitTestKotlin
+> Task :app:compileDebugUnitTestKotlin
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:hiltAggregateDepsDebugUnitTest
+> Task :app:hiltJavaCompileDebugUnitTest NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes
+> Task :app:transformDebugUnitTestClassesWithAsm
+OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+> Task :app:testDebugUnitTest
+
+BUILD SUCCESSFUL in 4m 58s
+34 actionable tasks: 34 executed
