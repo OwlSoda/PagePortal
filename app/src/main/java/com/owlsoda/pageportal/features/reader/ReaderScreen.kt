@@ -59,6 +59,10 @@ import com.owlsoda.pageportal.reader.epub.EpubBook
 import com.owlsoda.pageportal.features.reader.pdf.PdfViewer
 import androidx.compose.ui.platform.LocalConfiguration
 import android.webkit.WebSettings
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1106,6 +1110,7 @@ fun SearchDialog(
     onResultClick: (SearchResult) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    val focusManager = LocalFocusManager.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1127,7 +1132,11 @@ fun SearchDialog(
                                 Icon(Icons.Default.Close, "Clear")
                             }
                         }
-                    }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = { focusManager.clearFocus() }
+                    )
                 )
                 
                 Spacer(modifier = Modifier.height(16.dp))

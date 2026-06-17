@@ -78,6 +78,10 @@ import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
 
 private data class EmptyStateInfo(
     val icon: ImageVector,
@@ -111,6 +115,8 @@ fun LibraryScreen(
         uri?.let { viewModel.importBook(it) }
     }
     
+    val focusManager = LocalFocusManager.current
+
     // Show login UI if no servers configured
     if (uiState.servers.isEmpty()) {
         LoginScreen(
@@ -242,7 +248,11 @@ fun LibraryScreen(
                         }
                     }
                 },
-                singleLine = true
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = { focusManager.clearFocus() }
+                )
             )
 
             AnimatedVisibility(
