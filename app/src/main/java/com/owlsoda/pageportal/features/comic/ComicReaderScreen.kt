@@ -251,18 +251,35 @@ fun ComicReaderScreen(
                 
                 // Page slider
                 if (showPageSlider && state.pageCount > 1) {
-                    Slider(
-                        value = state.currentPage.toFloat(),
-                        onValueChange = { viewModel.goToPage(it.toInt()) },
-                        valueRange = 0f..(state.pageCount - 1).toFloat(),
-                        steps = state.pageCount - 2,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = Color.White,
-                            inactiveTrackColor = Color.Gray
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = { viewModel.goToPage((state.currentPage - 1).coerceAtLeast(0)) },
+                            enabled = state.currentPage > 0
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous page", tint = Color.White)
+                        }
+                        Slider(
+                            value = state.currentPage.toFloat(),
+                            onValueChange = { viewModel.goToPage(it.toInt()) },
+                            valueRange = 0f..(state.pageCount - 1).toFloat(),
+                            steps = state.pageCount - 2,
+                            modifier = Modifier.weight(1f),
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = Color.White,
+                                inactiveTrackColor = Color.Gray
+                            )
                         )
-                    )
+                        IconButton(
+                            onClick = { viewModel.goToPage((state.currentPage + 1).coerceAtMost(state.pageCount - 1)) },
+                            enabled = state.currentPage < state.pageCount - 1
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next page", tint = Color.White)
+                        }
+                    }
                 }
             }
         }
