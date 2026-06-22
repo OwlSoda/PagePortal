@@ -24,3 +24,6 @@
 ## 2024-11-01 - Screen Reader Accessibility Labels
 **Learning:** Visual-only indicators (like cover images or generic action icons) are inaccessible to blind or low-vision users. Providing meaningful `contentDescription` attributes is essential for screen reader users to navigate the app effectively.
 **Action:** Always provide descriptive `contentDescription` values for interactive elements and decorative images that convey information. Avoid `null` descriptions unless the image is purely decorative and has no semantic meaning.
+## 2024-11-04 - Intuitive Search Input Actions
+**Learning:** Search inputs without an explicit keyboard action often leave users stranded. Providing a 'Search' action key directly on the keyboard improves efficiency and UX.
+**Action:** When implementing search fields using `TextField` or `OutlinedTextField` in Compose, utilize `keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)` along with `keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() })` to automatically dismiss the keyboard when the search is triggered.
