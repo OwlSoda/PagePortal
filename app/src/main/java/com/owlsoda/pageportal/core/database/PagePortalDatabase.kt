@@ -8,6 +8,7 @@ import com.owlsoda.pageportal.core.database.dao.BookmarkDao
 import com.owlsoda.pageportal.core.database.dao.CollectionDao
 import com.owlsoda.pageportal.core.database.dao.HighlightDao
 import com.owlsoda.pageportal.core.database.dao.ProgressDao
+import com.owlsoda.pageportal.core.database.dao.ReadingVisitDao
 import com.owlsoda.pageportal.core.database.dao.ServerDao
 import com.owlsoda.pageportal.core.database.dao.ShelfDao
 import com.owlsoda.pageportal.core.database.dao.StatusDao
@@ -17,6 +18,7 @@ import com.owlsoda.pageportal.core.database.entity.BookmarkEntity
 import com.owlsoda.pageportal.core.database.entity.CollectionEntity
 import com.owlsoda.pageportal.core.database.entity.HighlightEntity
 import com.owlsoda.pageportal.core.database.entity.ProgressEntity
+import com.owlsoda.pageportal.core.database.entity.ReadingVisitEntity
 import com.owlsoda.pageportal.core.database.entity.ServerEntity
 import com.owlsoda.pageportal.core.database.entity.ShelfEntity
 import com.owlsoda.pageportal.core.database.entity.StatusEntity
@@ -24,8 +26,6 @@ import com.owlsoda.pageportal.core.database.entity.UnifiedBookEntity
 
 /**
  * Main Room database for PagePortal.
- * Stores Storyteller servers, cached books, shelves, statuses, reading progress,
- * bookmarks, and highlights.
  */
 @Database(
     entities = [
@@ -37,9 +37,10 @@ import com.owlsoda.pageportal.core.database.entity.UnifiedBookEntity
         CollectionEntity::class,
         BookmarkEntity::class,
         ShelfEntity::class,
-        StatusEntity::class
+        StatusEntity::class,
+        ReadingVisitEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -53,4 +54,5 @@ abstract class PagePortalDatabase : RoomDatabase() {
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun shelfDao(): ShelfDao
     abstract fun statusDao(): StatusDao
+    abstract fun readingVisitDao(): ReadingVisitDao
 }

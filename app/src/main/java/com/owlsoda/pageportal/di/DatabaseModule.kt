@@ -92,6 +92,44 @@ object DatabaseModule {
         }
     }
 
+    /**
+     * Non-destructive upgrade from v11 to v12:
+     * - Adds precise v3 locator columns (`locatorHref`, `locatorCfi`, `fragmentId`, `syncFormat`) to `progress`.
+     * - Creates `reading_visits` table for Reading Timeline history and 1-tap Undo Jump recovery.
+     */
+    val MIGRATION_11_12 = object : Migration(11, 12) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `progress` ADD COLUMN `locatorHref` TEXT DEFAULT NULL")
+            db.execSQL("ALTER TABLE `progress` ADD COLUMN `locatorCfi` TEXT DEFAULT NULL")
+            db.execSQL("ALTER TABLE `progress` ADD COLUMN `fragmentId` TEXT DEFAULT NULL")
+            db.execSQL("ALTER TABLE `progress` ADD COLUMN `syncFormat` TEXT DEFAULT NULL")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `reading_visits` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `bookId` INTEGER NOT NULL,
+                    `startedAt` INTEGER NOT NULL,
+                    `endedAt` INTEGER NOT NULL,
+                    `startHref` TEXT,
+                    `endHref` TEXT,
+                    `endCfi` TEXT,
+                    `endFragmentId` TEXT,
+                    `endAudioMs` INTEGER NOT NULL,
+                    `startProgression` REAL NOT NULL,
+                    `endProgression` REAL NOT NULL,
+                    `chapterTitle` TEXT,
+                    `source` TEXT NOT NULL,
+                    `openedByJump` INTEGER NOT NULL,
+                    FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_visits_bookId` ON `reading_visits` (`bookId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_visits_bookId_endedAt` ON `reading_visits` (`bookId`, `endedAt`)")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): PagePortalDatabase {
@@ -100,7 +138,7 @@ object DatabaseModule {
             PagePortalDatabase::class.java,
             "pageportal_db"
         )
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_10_11)
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_10_11, MIGRATION_11_12)
             .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
             .build()
     }
@@ -131,4 +169,8 @@ object DatabaseModule {
 
     @Provides
     fun provideStatusDao(database: PagePortalDatabase): StatusDao = database.statusDao()
+
+    @Provides
+    fun provideReadingVisitDao(database: PagePortalDatabase): com.owlsoda.pageportal.core.database.dao.ReadingVisitDao =
+        database.readingVisitDao()
 }

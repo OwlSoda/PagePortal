@@ -129,7 +129,7 @@ class StorytellerV3ApiTest {
         val conflictResp = api.postV3Progress("uuid-1", "readaloud", doc)
 
         assertEquals(201, okResp.code())
-        assertEquals(0.42, okResp.body()!!.progression, 0.001)
+        assertTrue(okResp.body()!!.string().contains("\"progression\": 0.42"))
         assertEquals(409, conflictResp.code())
     }
 }

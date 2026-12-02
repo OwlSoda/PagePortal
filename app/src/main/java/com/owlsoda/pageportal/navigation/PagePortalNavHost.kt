@@ -510,7 +510,7 @@ fun PagePortalNavHost(
                                 val bookId = backStackEntry.arguments?.getString("bookId") ?: return@composable
                                 val isReadAloud = backStackEntry.arguments?.getBoolean("isReadAloud") ?: false
                                 
-                                ReaderScreen(
+                                com.owlsoda.pageportal.features.reader.foliate.FoliateReaderScreen(
                                     bookId = bookId,
                                     isReadAloud = isReadAloud,
                                     onBack = { navController.popBackStack() }

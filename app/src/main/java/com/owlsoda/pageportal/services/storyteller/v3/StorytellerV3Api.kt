@@ -75,7 +75,7 @@ interface StorytellerV3Api {
         @Path("bookId") bookId: String,
         @Query("format") format: String,
         @Body document: ProgressionDocument
-    ): Response<ProgressionDocument>
+    ): Response<okhttp3.ResponseBody>
 
     @GET("api/v2/books/{bookId}/positions")
     suspend fun getV2Position(
