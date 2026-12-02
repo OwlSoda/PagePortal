@@ -3,7 +3,12 @@ package com.owlsoda.pageportal.navigation
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.animation.*
 import androidx.compose.runtime.*
@@ -12,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.RowScope
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -117,15 +121,17 @@ fun PagePortalNavHost(
     val playerState by audiobookPlayerViewModel.state.collectAsState()
     
     // Determine screen type for showing bars
+    val foldableState = com.owlsoda.pageportal.ui.adaptive.LocalFoldableState.current
+
     // Check if the current route matches generic service pattern or is a specific main tab
     val isMainTab = currentRoute in listOf(Screen.Library.route) || 
                     currentRoute == "service/{serviceName}"
-                    
 
-    val showBottomBar = isMainTab
+    val showNavigationChrome = isMainTab
+    val showBottomBar = showNavigationChrome && !foldableState.useNavigationRail
+    val showNavRail = showNavigationChrome && foldableState.useNavigationRail
     val showMiniPlayer = playerState.isPlaying || playerState.currentPosition > 0 || playerState.title.isNotEmpty()
     val isReader = currentRoute?.startsWith("reader/") == true || 
-                   currentRoute?.startsWith("comic/") == true ||
                    currentRoute?.startsWith("web_reader") == true
 
     val bottomPadding by animateDpAsState(
@@ -139,72 +145,96 @@ fun PagePortalNavHost(
         LocalTopBarState provides topBarState,
         LocalNavAnimatedVisibilityScope provides null
     ) {
-        Scaffold(
-            topBar = {
-                // Only show TopBar if not in reader mode
-                if (!isReader) {
-                    TopAppBar(
-                        title = { Text(topBarState.title) },
-                        navigationIcon = topBarState.navigationIcon ?: {
-                            if (!isMainTab && currentRoute != Screen.Login.route) {
-                                IconButton(onClick = { navController.popBackStack() }) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                                }
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (showNavRail) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    NavigationRailItem(
+                        icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
+                        label = { Text("Home", style = MaterialTheme.typography.labelSmall) },
+                        selected = currentRoute == Screen.Library.route,
+                        onClick = {
+                            navController.navigate(Screen.Library.route) {
+                                popUpTo(Screen.Library.route) { inclusive = true }
+                                launchSingleTop = true
                             }
                         },
-                        actions = topBarState.actions,
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = if (currentRoute?.startsWith("book/") == true) Color.Transparent else MaterialTheme.colorScheme.surface,
-                            titleContentColor = MaterialTheme.colorScheme.onSurface,
+                        colors = NavigationRailItemDefaults.colors(
+                            selectedIconColor = PagePortalPurple,
+                            selectedTextColor = PagePortalPurple,
+                            indicatorColor = PagePortalPurple.copy(alpha = 0.1f)
                         )
                     )
-                }
-            },
-            bottomBar = {
-                if (showBottomBar) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 0.dp
-                    ) {
-                        // Unified Home
-                        NavigationBarItem(
-                            icon = { Icon(Icons.Default.Home, null) },
-                            label = { 
-                                Text(
-                                    "Home", 
-                                    style = MaterialTheme.typography.labelSmall
-                                ) 
+                    if (mainState.connectedServiceTypes.contains(com.owlsoda.pageportal.services.ServiceType.STORYTELLER)) {
+                        NavigationRailItem(
+                            icon = { Icon(painterResource(id = R.drawable.ic_storyteller), contentDescription = "Storyteller") },
+                            label = { Text("Storyteller", style = MaterialTheme.typography.labelSmall) },
+                            selected = currentService == "Storyteller",
+                            onClick = {
+                                navController.navigate("service/Storyteller") {
+                                    popUpTo(Screen.Library.route)
+                                    launchSingleTop = true
+                                }
                             },
-                            selected = currentRoute == Screen.Library.route,
-                            onClick = { 
-                                navController.navigate(Screen.Library.route) { 
-                                    popUpTo(Screen.Library.route) { inclusive = true }
-                                    launchSingleTop = true 
-                                } 
-                            },
-                            colors = NavigationBarItemDefaults.colors(
+                            colors = NavigationRailItemDefaults.colors(
                                 selectedIconColor = PagePortalPurple,
                                 selectedTextColor = PagePortalPurple,
                                 indicatorColor = PagePortalPurple.copy(alpha = 0.1f)
                             )
                         )
-                        
-                        // Dynamic Service Tabs
-                        if (mainState.connectedServiceTypes.contains(com.owlsoda.pageportal.services.ServiceType.STORYTELLER)) {
+                    }
+                    NavigationRailItem(
+                        icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
+                        label = { Text("Settings", style = MaterialTheme.typography.labelSmall) },
+                        selected = currentRoute == Screen.Settings.route,
+                        onClick = { navController.navigate(Screen.Settings.route) { launchSingleTop = true } },
+                        colors = NavigationRailItemDefaults.colors(
+                            selectedIconColor = PagePortalPurple,
+                            selectedTextColor = PagePortalPurple,
+                            indicatorColor = PagePortalPurple.copy(alpha = 0.1f)
+                        )
+                    )
+                }
+            }
+
+            Scaffold(
+                topBar = {
+                    // Only show TopBar if not in reader mode
+                    if (!isReader) {
+                        TopAppBar(
+                            title = { Text(topBarState.title) },
+                            navigationIcon = topBarState.navigationIcon ?: {
+                                if (!isMainTab && currentRoute != Screen.Login.route) {
+                                    IconButton(onClick = { navController.popBackStack() }) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                                    }
+                                }
+                            },
+                            actions = topBarState.actions,
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = if (currentRoute?.startsWith("book/") == true) Color.Transparent else MaterialTheme.colorScheme.surface,
+                                titleContentColor = MaterialTheme.colorScheme.onSurface,
+                            )
+                        )
+                    }
+                },
+                bottomBar = {
+                    if (showBottomBar) {
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp
+                        ) {
                             NavigationBarItem(
-                                icon = { Icon(painterResource(id = R.drawable.ic_storyteller), contentDescription = null) },
-                                label = { 
-                                    Text(
-                                        "Storyteller", 
-                                        style = MaterialTheme.typography.labelSmall
-                                    ) 
-                                },
-                                selected = currentService == "Storyteller",
-                                onClick = { 
-                                    navController.navigate("service/Storyteller") { 
-                                        popUpTo(Screen.Library.route) 
-                                        launchSingleTop = true 
-                                    } 
+                                icon = { Icon(Icons.Default.Home, null) },
+                                label = { Text("Home", style = MaterialTheme.typography.labelSmall) },
+                                selected = currentRoute == Screen.Library.route,
+                                onClick = {
+                                    navController.navigate(Screen.Library.route) {
+                                        popUpTo(Screen.Library.route) { inclusive = true }
+                                        launchSingleTop = true
+                                    }
                                 },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = PagePortalPurple,
@@ -212,41 +242,54 @@ fun PagePortalNavHost(
                                     indicatorColor = PagePortalPurple.copy(alpha = 0.1f)
                                 )
                             )
-                        }
 
-                         NavigationBarItem(
-                            icon = { Icon(Icons.Default.Settings, null) },
-                            label = { 
-                                Text(
-                                    "Settings", 
-                                    style = MaterialTheme.typography.labelSmall
-                                ) 
-                            },
-                            selected = currentRoute == Screen.Settings.route,
-                            onClick = { navController.navigate(Screen.Settings.route) { launchSingleTop = true } },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = PagePortalPurple,
-                                selectedTextColor = PagePortalPurple,
-                                indicatorColor = PagePortalPurple.copy(alpha = 0.1f)
+                            if (mainState.connectedServiceTypes.contains(com.owlsoda.pageportal.services.ServiceType.STORYTELLER)) {
+                                NavigationBarItem(
+                                    icon = { Icon(painterResource(id = R.drawable.ic_storyteller), contentDescription = null) },
+                                    label = { Text("Storyteller", style = MaterialTheme.typography.labelSmall) },
+                                    selected = currentService == "Storyteller",
+                                    onClick = {
+                                        navController.navigate("service/Storyteller") {
+                                            popUpTo(Screen.Library.route)
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = PagePortalPurple,
+                                        selectedTextColor = PagePortalPurple,
+                                        indicatorColor = PagePortalPurple.copy(alpha = 0.1f)
+                                    )
+                                )
+                            }
+
+                            NavigationBarItem(
+                                icon = { Icon(Icons.Default.Settings, null) },
+                                label = { Text("Settings", style = MaterialTheme.typography.labelSmall) },
+                                selected = currentRoute == Screen.Settings.route,
+                                onClick = { navController.navigate(Screen.Settings.route) { launchSingleTop = true } },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = PagePortalPurple,
+                                    selectedTextColor = PagePortalPurple,
+                                    indicatorColor = PagePortalPurple.copy(alpha = 0.1f)
+                                )
                             )
-                        )
+                        }
                     }
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        ) { innerPadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                SharedTransitionLayout {
-                    CompositionLocalProvider(LocalSharedTransitionScope provides this@SharedTransitionLayout) {
-                        NavHost(
-                            navController = navController,
-                            startDestination = Screen.Library.route,
-                            modifier = Modifier.fillMaxSize().padding(bottom = bottomPadding),
-                            enterTransition = { slideInHorizontally { it } + fadeIn() },
-                            exitTransition = { slideOutHorizontally { -it } + fadeOut() },
-                            popEnterTransition = { slideInHorizontally { -it } + fadeIn() },
-                            popExitTransition = { slideOutHorizontally { it } + fadeOut() }
-                        ) {
+                },
+                modifier = Modifier.weight(1f).fillMaxHeight()
+            ) { innerPadding ->
+                Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                    SharedTransitionLayout {
+                        CompositionLocalProvider(LocalSharedTransitionScope provides this@SharedTransitionLayout) {
+                            NavHost(
+                                navController = navController,
+                                startDestination = Screen.Library.route,
+                                modifier = Modifier.fillMaxSize().padding(bottom = bottomPadding),
+                                enterTransition = { slideInHorizontally { it } + fadeIn() },
+                                exitTransition = { slideOutHorizontally { -it } + fadeOut() },
+                                popEnterTransition = { slideInHorizontally { -it } + fadeIn() },
+                                popExitTransition = { slideOutHorizontally { it } + fadeOut() }
+                            ) {
                             // Unified Home
                             composable(Screen.Library.route) {
                                 CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
@@ -262,7 +305,10 @@ fun PagePortalNavHost(
                                         },
                                         onQueueClick = {
                                             navController.navigate(Screen.QueueDashboard.route)
-                                        }
+                                        },
+                                        shelves = mainState.shelves,
+                                        homeStats = mainState.homeStats,
+                                        isLiveConnected = mainState.isLiveConnected
                                     )
                                 }
                             }
@@ -494,7 +540,8 @@ fun PagePortalNavHost(
                         } // NavHost End
                     } // CompositionLocalProvider End
                 } // SharedTransitionLayout End
-            } // Box End (This was the missing one!)
+            } // Box End
         } // Scaffold End
+        } // Adaptive Row End
     } // CompositionLocalProvider End
 }

@@ -51,6 +51,9 @@ fun UnifiedHomeScreen(
     onNavigateToService: (String) -> Unit,
     onGlobalSearchClick: () -> Unit,
     onQueueClick: () -> Unit,
+    shelves: List<com.owlsoda.pageportal.core.database.entity.ShelfEntity> = emptyList(),
+    homeStats: com.owlsoda.pageportal.services.storyteller.v3.HomeStatsDto? = null,
+    isLiveConnected: Boolean = false,
     viewModel: LibraryViewModel = hiltViewModel(),
     queueViewModel: com.owlsoda.pageportal.features.queue.QueueDashboardViewModel = hiltViewModel()
 ) {
@@ -134,17 +137,107 @@ fun UnifiedHomeScreen(
             // Stats / Greeting
             item {
                 Column(modifier = Modifier.padding(horizontal = 24.dp)) {
-                    Text(
-                        text = "Good to see you", 
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Good to see you",
+                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        if (isLiveConnected) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                    Text(
+                                        text = "Live",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "${uiState.books.size} Books across ${uiState.servers.size} Servers", 
+                        text = "${uiState.books.size} Books across ${uiState.servers.size} Servers",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(Modifier.height(32.dp))
+
+                    if (homeStats != null) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            HomeStatPill(
+                                label = "Reading",
+                                value = homeStats.inProgress.toString(),
+                                modifier = Modifier.weight(1f)
+                            )
+                            HomeStatPill(
+                                label = "Finished",
+                                value = homeStats.finishedThisYear.toString(),
+                                modifier = Modifier.weight(1f)
+                            )
+                            HomeStatPill(
+                                label = "Library",
+                                value = homeStats.inLibrary.toString(),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
+            }
+
+            if (shelves.isNotEmpty()) {
+                item {
+                    Column(modifier = Modifier.padding(bottom = 20.dp)) {
+                        Text(
+                            text = "Shelves",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 24.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(shelves, key = { "${it.serverId}_${it.remoteUuid}" }) { shelf ->
+                                AssistChip(
+                                    onClick = { onNavigateToService("Storyteller") },
+                                    label = {
+                                        val suffix = if (shelf.bookCount > 0) " (${shelf.bookCount})" else ""
+                                        Text("${shelf.name}$suffix", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    },
+                                    leadingIcon = if (shelf.isDynamic) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Default.Search,
+                                                contentDescription = "Dynamic Shelf",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    } else null
+                                )
+                            }
+                        }
+                    }
                 }
             }
             
@@ -384,5 +477,34 @@ fun AuthorChip(author: AuthorDisplay, onClick: () -> Unit) {
             modifier = Modifier.width(80.dp),
             textAlign = TextAlign.Center
         )
+    }
+}
+
+@Composable
+private fun HomeStatPill(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
