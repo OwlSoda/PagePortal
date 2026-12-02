@@ -87,9 +87,6 @@ class DownloadRepository @Inject constructor(
                 try {
                     val file = DownloadUtils.getFilePath(context.filesDir, book, DownloadUtils.DownloadFormat.EBOOK)
                     if (file.exists()) file.delete()
-                    
-                    val pdfFile = DownloadUtils.getFilePath(context.filesDir, book, DownloadUtils.DownloadFormat.PDF)
-                    if (pdfFile.exists()) pdfFile.delete()
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }

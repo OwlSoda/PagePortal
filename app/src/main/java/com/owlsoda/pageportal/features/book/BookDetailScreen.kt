@@ -178,7 +178,7 @@ fun BookDetailScreen(
                         if (sharedScope != null && animatedScope != null) {
                             with(sharedScope) {
                                 surfaceModifier = surfaceModifier.sharedElement(
-                                    state = rememberSharedContentState(key = "cover_${book.id}"),
+                                    sharedContentState = rememberSharedContentState(key = "cover_${book.id}"),
                                     animatedVisibilityScope = animatedScope
                                 )
                             }

@@ -205,7 +205,6 @@ class DownloadWorker(
             val format = when (downloadType) {
                 "audio" -> DownloadUtils.DownloadFormat.AUDIO
                 "ebook" -> DownloadUtils.DownloadFormat.EBOOK
-                "pdf" -> DownloadUtils.DownloadFormat.PDF
                 "readaloud" -> DownloadUtils.DownloadFormat.READALOUD
                 else -> DownloadUtils.DownloadFormat.AUDIO
             }
@@ -220,8 +219,6 @@ class DownloadWorker(
                     availableFiles.firstOrNull { it.mimeType.startsWith("audio/") || it.filename.endsWith(".m4b") || it.filename.endsWith(".mp3") }?.downloadUrl
                 DownloadUtils.DownloadFormat.EBOOK -> 
                     availableFiles.firstOrNull { it.mimeType == "application/epub+zip" || it.mimeType == "application/epub" || it.filename.endsWith(".epub") }?.downloadUrl
-                DownloadUtils.DownloadFormat.PDF ->
-                    availableFiles.firstOrNull { it.mimeType == "application/pdf" }?.downloadUrl
                 DownloadUtils.DownloadFormat.READALOUD -> 
                     availableFiles.firstOrNull { it.mimeType == "application/zip" || it.filename.contains("readaloud") || it.filename.contains("sync") }?.downloadUrl
             }
@@ -253,15 +250,10 @@ class DownloadWorker(
             
             // Prepare auth headers (needed for pre-flight and multi-part)
             val headers = mutableMapOf<String, String>()
-            val serviceEntity = serviceManager.getServiceEntity(serverId)
             val authToken = serviceManager.getAuthToken(serverId)
             
             if (authToken != null) {
-                if (serviceEntity?.serviceType == "BOOKLORE") {
-                    headers["Authorization"] = authToken
-                } else {
-                    headers["Authorization"] = "Bearer $authToken"
-                }
+                headers["Authorization"] = "Bearer $authToken"
             }
             
             // --- Step 1: Pre-flight URL validation and size check ---
@@ -348,8 +340,6 @@ class DownloadWorker(
                 DownloadUtils.DownloadFormat.AUDIO -> 
                     bookDao.updateAudiobookDownloaded(dbBookId, true, filePath)
                 DownloadUtils.DownloadFormat.EBOOK -> 
-                    bookDao.updateEbookDownloaded(dbBookId, true, filePath)
-                DownloadUtils.DownloadFormat.PDF ->
                     bookDao.updateEbookDownloaded(dbBookId, true, filePath)
                 DownloadUtils.DownloadFormat.READALOUD -> 
                     bookDao.updateReadAloudDownloaded(dbBookId, true, filePath)

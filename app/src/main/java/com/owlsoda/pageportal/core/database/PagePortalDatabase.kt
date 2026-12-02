@@ -31,7 +31,7 @@ import com.owlsoda.pageportal.core.database.entity.UnifiedBookEntity
         BookmarkEntity::class
     ],
     version = 10,
-    exportSchema = false
+    exportSchema = true
 )
 @TypeConverters(Converters::class)
 abstract class PagePortalDatabase : RoomDatabase() {

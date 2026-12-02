@@ -124,7 +124,6 @@ object DownloadUtils {
         val fileName = when (format) {
             DownloadFormat.AUDIO -> "$baseFileName.m4b"
             DownloadFormat.EBOOK -> "$baseFileName.epub"
-            DownloadFormat.PDF -> "$baseFileName.pdf"
             DownloadFormat.READALOUD -> "$baseFileName (readaloud).epub"
         }
         return File(bookDir, fileName)
@@ -140,7 +139,6 @@ object DownloadUtils {
         val fileName = when (format) {
             DownloadFormat.AUDIO -> "book_${bookId}_audio.tmp"
             DownloadFormat.EBOOK -> "book_${bookId}_ebook.tmp"
-            DownloadFormat.PDF -> "book_${bookId}_pdf.tmp"
             DownloadFormat.READALOUD -> "book_${bookId}_readaloud.tmp"
         }
         return File(tempDir, fileName)
@@ -485,14 +483,6 @@ object DownloadUtils {
                         Log.w(TAG, "File magic bytes don't match audio: ${header.take(8).map { "0x%02x".format(it) }}")
                     }
                 }
-                DownloadFormat.PDF -> {
-                    if (!headerStr.startsWith("%PDF")) {
-                        if (headerStr.contains("<") || headerStr.contains("html", ignoreCase = true)) {
-                            return "Server returned an HTML error page instead of the PDF"
-                        }
-                        Log.w(TAG, "File magic bytes don't match PDF: $headerStr")
-                    }
-                }
             }
         } catch (e: Exception) {
             Log.w(TAG, "Magic byte check failed: ${e.message}")
@@ -564,7 +554,6 @@ object DownloadUtils {
     enum class DownloadFormat {
         AUDIO,
         EBOOK,
-        PDF,
         READALOUD
     }
 }

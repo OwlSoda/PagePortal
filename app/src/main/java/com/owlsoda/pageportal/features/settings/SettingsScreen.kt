@@ -62,7 +62,6 @@ val settingsCategories = listOf(
 fun SettingsScreen(
     onBack: () -> Unit,
     onServersClick: () -> Unit = {},
-    onMatchReviewClick: () -> Unit = {},
     onStorageClick: () -> Unit = {},
     onSystemLogsClick: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
@@ -136,7 +135,6 @@ fun SettingsScreen(
                         state = state,
                         viewModel = viewModel,
                         onServersClick = onServersClick,
-                        onMatchReviewClick = onMatchReviewClick,
                         onStorageClick = onStorageClick,
                         onSystemLogsClick = onSystemLogsClick
                     )
@@ -217,7 +215,6 @@ fun SettingsCategoryDetail(
     state: SettingsState,
     viewModel: SettingsViewModel,
     onServersClick: () -> Unit,
-    onMatchReviewClick: () -> Unit,
     onStorageClick: () -> Unit,
     onSystemLogsClick: () -> Unit
 ) {
@@ -229,7 +226,7 @@ fun SettingsCategoryDetail(
             "general" -> item { GeneralSettings(state, viewModel) }
             "reading" -> item { ReadingSettings(state, viewModel) }
             "audio" -> item { AudioSettings(state, viewModel) }
-            "library" -> item { LibrarySettings(state, onServersClick, onMatchReviewClick) }
+            "library" -> item { LibrarySettings(state, onServersClick) }
             "storage" -> item { StorageSettings(state, viewModel, onStorageClick) }
             "accessibility" -> item { AccessibilitySettings(state, viewModel) }
             "diagnostics" -> item { DiagnosticsSettings(state, viewModel, onSystemLogsClick) }
@@ -683,22 +680,15 @@ fun AudioSettings(state: SettingsState, viewModel: SettingsViewModel) {
 @Composable
 fun LibrarySettings(
     state: SettingsState,
-    onServersClick: () -> Unit,
-    onMatchReviewClick: () -> Unit
+    onServersClick: () -> Unit
 ) {
     Column {
         SettingsSectionHeader("Management")
         SettingsItem(
             icon = Icons.Default.Dns,
             title = "Manage Servers",
-            subtitle = "Connect specific services",
+            subtitle = "Connect Storyteller servers",
             onClick = onServersClick
-        )
-        SettingsItem(
-            icon = Icons.Default.Merge,
-            title = "Match Review",
-            subtitle = "Fix incorrect book matches",
-            onClick = onMatchReviewClick
         )
     }
 }

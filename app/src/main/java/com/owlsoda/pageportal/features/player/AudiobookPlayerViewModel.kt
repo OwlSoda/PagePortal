@@ -191,14 +191,8 @@ class AudiobookPlayerViewModel @Inject constructor(
                     val service = serviceManager.getService(book.serverId)
                     val streamUrl = if (service != null) {
                         try {
-                            // Try specialized stream URL first (for ABS/REST services)
-                            if (service is com.owlsoda.pageportal.services.audiobookshelf.AudiobookshelfService) {
-                                service.getStreamUrl(book.serviceBookId)
-                            } else {
-                                // Fallback to file download URL
-                                val details = service.getBookDetails(book.serviceBookId)
-                                details.files.firstOrNull { it.mimeType.startsWith("audio") }?.downloadUrl
-                            }
+                            val details = service.getBookDetails(book.serviceBookId)
+                            details.files.firstOrNull { it.mimeType.startsWith("audio") }?.downloadUrl
                         } catch (e: Exception) {
                             null
                         }

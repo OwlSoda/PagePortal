@@ -22,7 +22,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.owlsoda.pageportal.features.auth.LoginScreen
 import com.owlsoda.pageportal.features.book.BookDetailScreen
-import com.owlsoda.pageportal.features.comic.ComicReaderScreen
 import com.owlsoda.pageportal.features.library.LibraryScreen
 import com.owlsoda.pageportal.features.player.AudiobookPlayerScreen
 import com.owlsoda.pageportal.features.reader.ReaderScreen
@@ -59,12 +58,6 @@ sealed class Screen(val route: String) {
         fun createRoute(bookId: String, isReadAloud: Boolean = false) = 
             "reader/$bookId?isReadAloud=$isReadAloud"
     }
-    object ComicReader : Screen("comic/{bookId}?filePath={filePath}") {
-        fun createRoute(bookId: String, filePath: String): String {
-            val encodedPath = URLEncoder.encode(filePath, "UTF-8")
-            return "comic/$bookId?filePath=$encodedPath"
-        }
-    }
     object WebReader : Screen("web_reader?url={url}") {
         fun createRoute(url: String): String {
             val encodedUrl = URLEncoder.encode(url, "UTF-8")
@@ -89,7 +82,6 @@ sealed class Screen(val route: String) {
     object ServiceTest : Screen("test_service/{serverId}") {
         fun createRoute(serverId: Long) = "test_service/$serverId"
     }
-    object MatchReview : Screen("matches")
     object EditBook : Screen("edit_book/{id}") {
         fun createRoute(id: Long) = "edit_book/$id"
     }
@@ -222,31 +214,6 @@ fun PagePortalNavHost(
                             )
                         }
 
-                        if (mainState.connectedServiceTypes.contains(com.owlsoda.pageportal.services.ServiceType.AUDIOBOOKSHELF)) {
-                            NavigationBarItem(
-                                icon = { Icon(painterResource(id = R.drawable.ic_audiobookshelf), contentDescription = null) },
-                                label = { 
-                                    Text(
-                                        "ABS", 
-                                        style = MaterialTheme.typography.labelSmall
-                                    ) 
-                                },
-                                selected = currentService == "Audiobookshelf",
-                                onClick = { 
-                                    navController.navigate("service/Audiobookshelf") { 
-                                        popUpTo(Screen.Library.route) 
-                                        launchSingleTop = true 
-                                    } 
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = PagePortalPurple,
-                                    selectedTextColor = PagePortalPurple,
-                                    indicatorColor = PagePortalPurple.copy(alpha = 0.1f)
-                                )
-                            )
-                        }
-
-                        
                          NavigationBarItem(
                             icon = { Icon(Icons.Default.Settings, null) },
                             label = { 
@@ -376,7 +343,6 @@ fun PagePortalNavHost(
                                 com.owlsoda.pageportal.features.settings.SettingsScreen(
                                     onBack = { navController.popBackStack() },
                                     onServersClick = { navController.navigate(Screen.ServerManagement.route) },
-                                    onMatchReviewClick = { navController.navigate(Screen.MatchReview.route) },
                                     onStorageClick = { navController.navigate(Screen.StorageManagement.route) },
                                     onSystemLogsClick = { navController.navigate(Screen.SystemLogs.route) }
                                 )
@@ -505,31 +471,6 @@ fun PagePortalNavHost(
                                 )
                             }
                             
-                            composable(
-                                route = Screen.ComicReader.route,
-                                arguments = listOf(
-                                    navArgument("bookId") { type = NavType.StringType },
-                                    navArgument("filePath") { type = NavType.StringType }
-                                )
-                            ) { backStackEntry ->
-                                val bookId = backStackEntry.arguments?.getString("bookId") ?: return@composable
-                                val filePath = backStackEntry.arguments?.getString("filePath")?.let {
-                                    URLDecoder.decode(it, "UTF-8")
-                                } ?: return@composable
-                                
-                                ComicReaderScreen(
-                                    bookId = bookId,
-                                    filePath = filePath,
-                                    onBack = { navController.popBackStack() }
-                                )
-                            }
-                            
-                            composable(Screen.MatchReview.route) {
-                                 com.owlsoda.pageportal.features.settings.MatchReviewScreen(
-                                     onBack = { navController.popBackStack() }
-                                 )
-                            }
-
                             composable(Screen.GlobalSearch.route) {
                                 com.owlsoda.pageportal.features.library.GlobalSearchScreen(
                                     onBack = { navController.popBackStack() },

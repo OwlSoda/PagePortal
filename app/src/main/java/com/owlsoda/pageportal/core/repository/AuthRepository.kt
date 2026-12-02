@@ -71,13 +71,6 @@ class AuthRepository @Inject constructor(
     }
 
     /**
-     * Check if Audiobookshelf server has SSO/OIDC enabled.
-     */
-    suspend fun checkAbsSso(serverUrl: String): Boolean {
-        return serviceManager.checkAbsSsoEnabled(serverUrl)
-    }
-    
-    /**
      * Logout from a specific server.
      */
     suspend fun logout(serverId: Long) {

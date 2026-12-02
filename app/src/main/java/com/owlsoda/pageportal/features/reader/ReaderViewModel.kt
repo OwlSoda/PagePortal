@@ -69,7 +69,6 @@ data class ReaderUiState(
     val gestureTapCenter: String = "MENU",
     val gestureTapRight: String = "NEXT",
 
-    val pdfFile: File? = null,
     // ReadAloud State
     val isReadAloudAvailable: Boolean = false,
     val isPlayingAudio: Boolean = false,
@@ -228,32 +227,6 @@ class ReaderViewModel @Inject constructor(
                     baseDir, bookEntity, com.owlsoda.pageportal.util.DownloadUtils.DownloadFormat.READALOUD
                 )
                 if (raFile.exists()) file = raFile
-            }
-            
-            // Fallback: PDF
-            if (file == null) {
-                 val pdfFile = com.owlsoda.pageportal.util.DownloadUtils.getFilePath(
-                    baseDir, 
-                    bookEntity, 
-                    com.owlsoda.pageportal.util.DownloadUtils.DownloadFormat.PDF
-                )
-                if (pdfFile.exists()) {
-                    _uiState.value = _uiState.value.copy(
-                         pdfFile = pdfFile,
-                         isLoading = false
-                    )
-                     val book = bookDao.getBookById(id) ?: return@launch
-                
-                // Bidirectional sync
-                _uiState.update { it.copy(isLoading = true) }
-                syncRepository.syncProgress(id)
-                
-                val progress = progressDao.getProgressByBookId(id)
-                     if (progress != null) {
-                         _uiState.update { it.copy(currentChapterIndex = progress.currentChapter) }
-                     }
-                    return@launch
-                }
             }
             
             // Fallback: Use remote Web Reader if local files are missing but it's a Storyteller book

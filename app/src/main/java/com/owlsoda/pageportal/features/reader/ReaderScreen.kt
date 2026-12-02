@@ -56,7 +56,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.owlsoda.pageportal.R
 import androidx.compose.foundation.verticalScroll
 import com.owlsoda.pageportal.reader.epub.EpubBook
-import com.owlsoda.pageportal.features.reader.pdf.PdfViewer
 import androidx.compose.ui.platform.LocalConfiguration
 import android.webkit.WebSettings
 

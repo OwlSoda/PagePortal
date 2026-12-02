@@ -541,7 +541,6 @@ fun BooksTabContent(
                     text = { 
                         val iconVector = when {
                             tab.id == -1L -> Icons.AutoMirrored.Filled.LibraryBooks
-                            tab.serviceType == ServiceType.AUDIOBOOKSHELF -> Icons.Filled.Headphones
                             tab.serviceType == ServiceType.STORYTELLER -> Icons.Filled.RecordVoiceOver
                             tab.serviceType == ServiceType.LOCAL -> Icons.Filled.Folder
                             else -> Icons.Filled.Link
@@ -998,7 +997,7 @@ fun BookCard(
         if (sharedScope != null && animatedScope != null) {
             with(sharedScope) {
                 surfaceModifier = surfaceModifier.sharedElement(
-                    state = rememberSharedContentState(key = "cover_${book.id}"),
+                    sharedContentState = rememberSharedContentState(key = "cover_${book.id}"),
                     animatedVisibilityScope = animatedScope
                 )
             }

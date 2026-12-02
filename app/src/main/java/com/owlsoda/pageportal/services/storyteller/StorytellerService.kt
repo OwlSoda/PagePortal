@@ -392,7 +392,6 @@ class StorytellerService(
             ServiceFeature.DOWNLOAD -> true
             ServiceFeature.PROGRESS_SYNC -> true
             ServiceFeature.METADATA_EDIT -> true
-            ServiceFeature.COMIC_READING -> false // Storyteller doesn't support comics yet
         }
     }
     
