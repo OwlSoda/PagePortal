@@ -385,7 +385,11 @@ class PreferencesRepository @Inject constructor(
             gestureTapCenter = prefs[PreferencesKeys.GESTURE_TAP_CENTER] ?: "MENU",
             gestureTapRight = prefs[PreferencesKeys.GESTURE_TAP_RIGHT] ?: "NEXT",
             rewindSeconds = prefs[PreferencesKeys.REWIND_SECONDS] ?: 10,
-            forwardSeconds = prefs[PreferencesKeys.FORWARD_SECONDS] ?: 30
+            forwardSeconds = prefs[PreferencesKeys.FORWARD_SECONDS] ?: 30,
+            readerSmilHighlightStyle = prefs[PreferencesKeys.READER_SMIL_HIGHLIGHT_STYLE] ?: "HIGHLIGHT",
+            wifiOnlyDownloads = prefs[PreferencesKeys.WIFI_ONLY_DOWNLOADS] ?: false,
+            autoDownloadNextInSeries = prefs[PreferencesKeys.AUTO_DOWNLOAD_NEXT_IN_SERIES] ?: false,
+            autoEvictFinishedBooks = prefs[PreferencesKeys.AUTO_EVICT_FINISHED_BOOKS] ?: false
         )
     }
 
@@ -412,6 +416,10 @@ class PreferencesRepository @Inject constructor(
             prefs[PreferencesKeys.GESTURE_TAP_RIGHT] = backup.gestureTapRight
             prefs[PreferencesKeys.REWIND_SECONDS] = backup.rewindSeconds
             prefs[PreferencesKeys.FORWARD_SECONDS] = backup.forwardSeconds
+            prefs[PreferencesKeys.READER_SMIL_HIGHLIGHT_STYLE] = backup.readerSmilHighlightStyle
+            prefs[PreferencesKeys.WIFI_ONLY_DOWNLOADS] = backup.wifiOnlyDownloads
+            prefs[PreferencesKeys.AUTO_DOWNLOAD_NEXT_IN_SERIES] = backup.autoDownloadNextInSeries
+            prefs[PreferencesKeys.AUTO_EVICT_FINISHED_BOOKS] = backup.autoEvictFinishedBooks
         }
     }
 }

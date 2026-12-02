@@ -118,6 +118,32 @@
             android:exported="true"
             android:grantUriPermissions="true" />
 
+        <!-- Quick Settings Tile: 1-tap resume last Storyteller book -->
+        <service
+            android:name=".system.ResumeBookTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_storyteller"
+            android:label="Resume Storyteller"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Material You Continue Reading Home Screen Widget -->
+        <receiver
+            android:name=".widget.ContinueReadingWidgetProvider"
+            android:exported="true"
+            android:label="Continue Reading">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.owlsoda.pageportal.widget.ACTION_TOGGLE_PLAYBACK" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_continue_reading_info" />
+        </receiver>
+
     </application>
 
 </manifest>

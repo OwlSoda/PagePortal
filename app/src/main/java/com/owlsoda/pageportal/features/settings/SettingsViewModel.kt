@@ -50,6 +50,11 @@ data class SettingsState(
     val boldTextEnabled: Boolean = false,
     val keepScreenOn: Boolean = false,
     val reduceAnimations: Boolean = false,
+
+    // Smart Download Policies
+    val wifiOnlyDownloads: Boolean = false,
+    val autoDownloadNextInSeries: Boolean = false,
+    val autoEvictFinishedBooks: Boolean = false,
     
     val versionName: String = "",
     val logsText: String = "",
@@ -62,7 +67,8 @@ class SettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val preferencesRepository: PreferencesRepository,
     private val bookDao: BookDao,
-    private val updateManager: UpdateManager
+    private val updateManager: UpdateManager,
+    private val smartDownloadPolicyManager: com.owlsoda.pageportal.data.repository.SmartDownloadPolicyManager
 ) : ViewModel() {
 
     val updateState = updateManager.updateState
@@ -146,6 +152,15 @@ class SettingsViewModel @Inject constructor(
         }
         viewModelScope.launch {
             preferencesRepository.reduceAnimations.collectLatest { v -> _state.update { it.copy(reduceAnimations = v) } }
+        }
+        viewModelScope.launch {
+            preferencesRepository.wifiOnlyDownloads.collectLatest { v -> _state.update { it.copy(wifiOnlyDownloads = v) } }
+        }
+        viewModelScope.launch {
+            preferencesRepository.autoDownloadNextInSeries.collectLatest { v -> _state.update { it.copy(autoDownloadNextInSeries = v) } }
+        }
+        viewModelScope.launch {
+            preferencesRepository.autoEvictFinishedBooks.collectLatest { v -> _state.update { it.copy(autoEvictFinishedBooks = v) } }
         }
         
         calculateCacheSize()
@@ -254,6 +269,31 @@ class SettingsViewModel @Inject constructor(
     
     fun clearToastMessage() {
         _state.update { it.copy(toastMessage = null) }
+    }
+
+    fun setWifiOnlyDownloads(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setWifiOnlyDownloads(enabled) }
+    }
+
+    fun setAutoDownloadNextInSeries(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setAutoDownloadNextInSeries(enabled) }
+    }
+
+    fun setAutoEvictFinishedBooks(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setAutoEvictFinishedBooks(enabled) }
+    }
+
+    fun evictFinishedBooksNow() {
+        viewModelScope.launch {
+            val report = smartDownloadPolicyManager.evictFinishedBooks(context.filesDir, keepLatest = 3)
+            val msg = if (report.evictedBookIds.isEmpty()) {
+                "No older finished downloads to clean up"
+            } else {
+                "Cleaned ${report.evictedBookIds.size} book(s), freed ${formatBytes(report.bytesFreed)}"
+            }
+            _state.update { it.copy(toastMessage = msg) }
+            calculateCacheSize()
+        }
     }
 
     fun loadLogs() {

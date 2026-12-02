@@ -316,23 +316,83 @@ fun PagePortalNavHost(
                                 }
                             }
                     
-                            // Generic Service Route
+                            // Generic Service Route (Foldable dual-pane Library + BookDetail when unfolded!)
                             composable(
                                 route = "service/{serviceName}",
                                 arguments = listOf(navArgument("serviceName") { type = NavType.StringType })
                             ) { backStackEntry ->
                                 CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
                                     val serviceName = backStackEntry.arguments?.getString("serviceName") ?: ""
-                                    com.owlsoda.pageportal.features.service.ServiceScreen(
-                                        serviceType = serviceName,
-                                        onBookClick = { bookId ->
-                                             navController.navigate(Screen.BookDetail.createRoute(bookId))
+                                    var selectedBookId by remember(serviceName) { mutableStateOf<String?>(null) }
+
+                                    com.owlsoda.pageportal.ui.adaptive.FoldableTwoPaneContainer(
+                                        listPane = {
+                                            com.owlsoda.pageportal.features.service.ServiceScreen(
+                                                serviceType = serviceName,
+                                                onBookClick = { bookId ->
+                                                    if (foldableState.useTwoPaneLayout) {
+                                                        selectedBookId = bookId
+                                                    } else {
+                                                        navController.navigate(Screen.BookDetail.createRoute(bookId))
+                                                    }
+                                                },
+                                                onAuthorClick = { author ->
+                                                    navController.navigate(Screen.FilteredBooks.createRoute("AUTHOR", author, serviceName))
+                                                },
+                                                onSeriesClick = { series ->
+                                                    navController.navigate(Screen.FilteredBooks.createRoute("SERIES", series, serviceName))
+                                                }
+                                            )
                                         },
-                                        onAuthorClick = { author ->
-                                             navController.navigate(Screen.FilteredBooks.createRoute("AUTHOR", author, serviceName))
-                                        },
-                                        onSeriesClick = { series ->
-                                            navController.navigate(Screen.FilteredBooks.createRoute("SERIES", series, serviceName))
+                                        detailPane = {
+                                            val activeId = selectedBookId
+                                            if (activeId != null) {
+                                                key(activeId) {
+                                                    BookDetailScreen(
+                                                        bookId = activeId,
+                                                        onBack = { selectedBookId = null },
+                                                        onPlayAudiobook = { id ->
+                                                            audiobookPlayerViewModel.loadBook(id)
+                                                            navController.navigate(Screen.AudiobookPlayer.createRoute(id))
+                                                        },
+                                                        onReadEbook = { id ->
+                                                            navController.navigate(Screen.Reader.createRoute(id))
+                                                        },
+                                                        onPlayReadAloud = { id ->
+                                                            navController.navigate(Screen.Reader.createRoute(id, true))
+                                                        },
+                                                        onAuthorClick = { author ->
+                                                            navController.navigate(Screen.FilteredBooks.createRoute("AUTHOR", author))
+                                                        },
+                                                        onSeriesClick = { series ->
+                                                            navController.navigate(Screen.FilteredBooks.createRoute("SERIES", series))
+                                                        },
+                                                        onTagClick = { tag ->
+                                                            navController.navigate(Screen.FilteredBooks.createRoute("TAG", tag))
+                                                        },
+                                                        onOpenWebReader = { url ->
+                                                            navController.navigate(Screen.WebReader.createRoute(url))
+                                                        },
+                                                        onEditClick = { id ->
+                                                            navController.navigate(Screen.EditBook.createRoute(id))
+                                                        },
+                                                        onViewAlignmentReport = { id ->
+                                                            navController.navigate(Screen.AlignmentReport.createRoute(id))
+                                                        }
+                                                    )
+                                                }
+                                            } else {
+                                                Box(
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = "Select a book to inspect details",
+                                                        style = MaterialTheme.typography.bodyLarge,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
                                         }
                                     )
                                 }
