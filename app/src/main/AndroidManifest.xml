@@ -101,6 +101,13 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- Read-only cover artwork provider for Android Auto & media sessions -->
+        <provider
+            android:name=".player.AutoArtworkProvider"
+            android:authorities="com.owlsoda.pageportal.artwork"
+            android:exported="true"
+            android:grantUriPermissions="true" />
+
     </application>
 
 </manifest>
