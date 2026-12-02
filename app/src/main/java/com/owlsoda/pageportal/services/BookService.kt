@@ -100,19 +100,13 @@ interface BookService {
 
 enum class ServiceType {
     STORYTELLER,
-    AUDIOBOOKSHELF,
-    BOOKLORE,
     LOCAL
 }
 
-
-
 enum class MediaFormat {
-    AUDIOBOOK,      // M4B, MP3, etc.
+    AUDIOBOOK,      // M4B, MP3, Opus, RPF
     EBOOK,          // EPUB
-    COMIC,          // CBZ, CBR
-    PDF,
-    READALOUD       // EPUB with SMIL sync
+    READALOUD       // EPUB 3 with Media Overlays
 }
 
 data class AuthResult(

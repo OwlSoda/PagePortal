@@ -40,6 +40,8 @@ class DownloadWorker(
         fun downloadOkHttpClient(): OkHttpClient
         fun okHttpClient(): OkHttpClient
         fun libraryRepository(): com.owlsoda.pageportal.data.repository.LibraryRepository
+        fun serverDao(): com.owlsoda.pageportal.core.database.dao.ServerDao
+        fun smartDownloadPolicyManager(): com.owlsoda.pageportal.data.repository.SmartDownloadPolicyManager
     }
 
     companion object {
@@ -204,8 +206,8 @@ class DownloadWorker(
             
             val format = when (downloadType) {
                 "audio" -> DownloadUtils.DownloadFormat.AUDIO
+                "audiobook-rpf", "rpf" -> DownloadUtils.DownloadFormat.AUDIOBOOK_RPF
                 "ebook" -> DownloadUtils.DownloadFormat.EBOOK
-                "pdf" -> DownloadUtils.DownloadFormat.PDF
                 "readaloud" -> DownloadUtils.DownloadFormat.READALOUD
                 else -> DownloadUtils.DownloadFormat.AUDIO
             }
@@ -218,10 +220,16 @@ class DownloadWorker(
             downloadUrl = when (format) {
                 DownloadUtils.DownloadFormat.AUDIO -> 
                     availableFiles.firstOrNull { it.mimeType.startsWith("audio/") || it.filename.endsWith(".m4b") || it.filename.endsWith(".mp3") }?.downloadUrl
+                DownloadUtils.DownloadFormat.AUDIOBOOK_RPF -> {
+                    val server = entryPoint.serverDao().getServerById(serverId)
+                    if (server != null) {
+                        "${server.serverUrl.trimEnd('/')}/api/v2/books/$serviceBookId/files?format=audiobook-rpf"
+                    } else {
+                        availableFiles.firstOrNull { it.mimeType.startsWith("audio/") || it.filename.endsWith(".zip") }?.downloadUrl
+                    }
+                }
                 DownloadUtils.DownloadFormat.EBOOK -> 
                     availableFiles.firstOrNull { it.mimeType == "application/epub+zip" || it.mimeType == "application/epub" || it.filename.endsWith(".epub") }?.downloadUrl
-                DownloadUtils.DownloadFormat.PDF ->
-                    availableFiles.firstOrNull { it.mimeType == "application/pdf" }?.downloadUrl
                 DownloadUtils.DownloadFormat.READALOUD -> 
                     availableFiles.firstOrNull { it.mimeType == "application/zip" || it.filename.contains("readaloud") || it.filename.contains("sync") }?.downloadUrl
             }
@@ -253,15 +261,10 @@ class DownloadWorker(
             
             // Prepare auth headers (needed for pre-flight and multi-part)
             val headers = mutableMapOf<String, String>()
-            val serviceEntity = serviceManager.getServiceEntity(serverId)
             val authToken = serviceManager.getAuthToken(serverId)
             
             if (authToken != null) {
-                if (serviceEntity?.serviceType == "BOOKLORE") {
-                    headers["Authorization"] = authToken
-                } else {
-                    headers["Authorization"] = "Bearer $authToken"
-                }
+                headers["Authorization"] = "Bearer $authToken"
             }
             
             // --- Step 1: Pre-flight URL validation and size check ---
@@ -345,26 +348,26 @@ class DownloadWorker(
             val filePath = finalFile.absolutePath
             
             when (format) {
-                DownloadUtils.DownloadFormat.AUDIO -> 
+                DownloadUtils.DownloadFormat.AUDIO, DownloadUtils.DownloadFormat.AUDIOBOOK_RPF ->
                     bookDao.updateAudiobookDownloaded(dbBookId, true, filePath)
                 DownloadUtils.DownloadFormat.EBOOK -> 
-                    bookDao.updateEbookDownloaded(dbBookId, true, filePath)
-                DownloadUtils.DownloadFormat.PDF ->
                     bookDao.updateEbookDownloaded(dbBookId, true, filePath)
                 DownloadUtils.DownloadFormat.READALOUD -> 
                     bookDao.updateReadAloudDownloaded(dbBookId, true, filePath)
             }
             bookDao.updateDownloadStatus(dbBookId, DownloadStatus.COMPLETED.name, 1f, filePath, error = null)
             
-            // Post-processing for ReadAloud
+            // Zero-extraction ReadAloud: FoliateReaderWebView + SmilTimelineIndex + EpubZipDataSource
+            // stream directly from the single .epub ZIP. If upgrading from a plain EPUB, clean up the
+            // superseded file while preserving ProgressEntity and ReadingVisitEntity intact.
             if (format == DownloadUtils.DownloadFormat.READALOUD) {
-                logToFile("Post-processing ReadAloud: Unzipping...")
-                try {
-                    val destDir = java.io.File(applicationContext.cacheDir, "readaloud/$dbBookId")
-                    DownloadUtils.unzipFile(finalFile, destDir)
-                    logToFile("ReadAloud unzipped to: ${destDir.absolutePath}")
-                } catch (e: Exception) {
-                    logToFile("ReadAloud unzip FAILED: ${e.message}")
+                val freed = entryPoint.smartDownloadPolicyManager().finalizeEbookToReadAloudUpgrade(
+                    bookId = dbBookId,
+                    filesDir = applicationContext.filesDir,
+                    readAloudFilePath = filePath
+                )
+                if (freed > 0L) {
+                    logToFile("Upgraded Ebook -> ReadAloud (freed ${freed / 1024}KB, progress preserved)")
                 }
             }
             

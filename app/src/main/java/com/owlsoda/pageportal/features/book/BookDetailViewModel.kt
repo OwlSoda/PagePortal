@@ -31,7 +31,8 @@ data class BookDetailState(
     val lastSyncAt: Long? = null,
     val alignmentStatus: String? = null,
     val alignmentStage: String? = null,
-    val alignmentProgress: Float? = null
+    val alignmentProgress: Float? = null,
+    val userRating: Float? = null
 )
 
 @HiltViewModel
@@ -43,7 +44,8 @@ class BookDetailViewModel @Inject constructor(
     private val serviceManager: ServiceManager,
     private val libraryRepository: com.owlsoda.pageportal.data.repository.LibraryRepository,
     private val downloadRepository: com.owlsoda.pageportal.data.repository.DownloadRepository,
-    private val syncRepository: SyncRepository
+    private val syncRepository: SyncRepository,
+    private val v3ClientFactory: com.owlsoda.pageportal.services.storyteller.v3.StorytellerV3ClientFactory
 ) : ViewModel() {
     
     val isSyncing = syncRepository.isSyncing
@@ -331,6 +333,40 @@ class BookDetailViewModel @Inject constructor(
         val book = _state.value.book ?: return
         viewModelScope.launch {
             syncRepository.syncProgress(book.id)
+            loadRating(book)
+        }
+    }
+
+    fun loadRating(book: BookEntity) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val server = serverDao.getServerById(book.serverId) ?: return@launch
+                val api = v3ClientFactory.forBaseUrl(server.serverUrl)
+                val resp = api.getBookRating(book.serviceBookId)
+                if (resp.isSuccessful) {
+                    _state.update { it.copy(userRating = resp.body()?.rating) }
+                }
+            }
+        }
+    }
+
+    fun setUserRating(stars: Float) {
+        val book = _state.value.book ?: return
+        val newRating = if (_state.value.userRating == stars) null else stars
+        _state.update { it.copy(userRating = newRating) }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val server = serverDao.getServerById(book.serverId) ?: return@launch
+                val api = v3ClientFactory.forBaseUrl(server.serverUrl)
+                if (newRating == null) {
+                    api.deleteBookRating(book.serviceBookId)
+                } else {
+                    api.updateBookRating(
+                        book.serviceBookId,
+                        com.owlsoda.pageportal.services.storyteller.v3.V3RatingDto(rating = newRating)
+                    )
+                }
+            }
         }
     }
 

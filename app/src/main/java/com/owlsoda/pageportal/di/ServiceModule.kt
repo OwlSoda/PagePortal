@@ -2,6 +2,7 @@ package com.owlsoda.pageportal.di
 
 import com.owlsoda.pageportal.core.database.dao.ServerDao
 import com.owlsoda.pageportal.core.util.SecureTokenStore
+import com.owlsoda.pageportal.network.ServerCredentialsCache
 import com.owlsoda.pageportal.services.ServiceManager
 import dagger.Module
 import dagger.Provides
@@ -22,8 +23,9 @@ object ServiceModule {
     fun provideServiceManager(
         serverDao: ServerDao,
         okHttpClient: OkHttpClient,
-        secureTokenStore: SecureTokenStore
+        secureTokenStore: SecureTokenStore,
+        credentialsCache: ServerCredentialsCache
     ): ServiceManager {
-        return ServiceManager(serverDao, okHttpClient, secureTokenStore)
+        return ServiceManager(serverDao, okHttpClient, secureTokenStore, credentialsCache)
     }
 }

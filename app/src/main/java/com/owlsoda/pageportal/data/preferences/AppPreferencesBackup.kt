@@ -29,5 +29,11 @@ data class AppPreferencesBackup(
     
     // Audio Settings
     @SerializedName("rewind_seconds") val rewindSeconds: Int = 10,
-    @SerializedName("forward_seconds") val forwardSeconds: Int = 30
+    @SerializedName("forward_seconds") val forwardSeconds: Int = 30,
+
+    // ReadAloud & Smart Download Policies (v3 Overhaul)
+    @SerializedName("reader_smil_highlight_style") val readerSmilHighlightStyle: String = "HIGHLIGHT",
+    @SerializedName("wifi_only_downloads") val wifiOnlyDownloads: Boolean = false,
+    @SerializedName("auto_download_next_in_series") val autoDownloadNextInSeries: Boolean = false,
+    @SerializedName("auto_evict_finished_books") val autoEvictFinishedBooks: Boolean = false
 )

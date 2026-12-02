@@ -123,8 +123,8 @@ object DownloadUtils {
         val baseFileName = getBaseFileName(book)
         val fileName = when (format) {
             DownloadFormat.AUDIO -> "$baseFileName.m4b"
+            DownloadFormat.AUDIOBOOK_RPF -> "$baseFileName.rpf.zip"
             DownloadFormat.EBOOK -> "$baseFileName.epub"
-            DownloadFormat.PDF -> "$baseFileName.pdf"
             DownloadFormat.READALOUD -> "$baseFileName (readaloud).epub"
         }
         return File(bookDir, fileName)
@@ -139,8 +139,8 @@ object DownloadUtils {
         
         val fileName = when (format) {
             DownloadFormat.AUDIO -> "book_${bookId}_audio.tmp"
+            DownloadFormat.AUDIOBOOK_RPF -> "book_${bookId}_rpf.tmp"
             DownloadFormat.EBOOK -> "book_${bookId}_ebook.tmp"
-            DownloadFormat.PDF -> "book_${bookId}_pdf.tmp"
             DownloadFormat.READALOUD -> "book_${bookId}_readaloud.tmp"
         }
         return File(tempDir, fileName)
@@ -464,7 +464,7 @@ object DownloadUtils {
             val headerStr = String(header, 0, minOf(header.size, 5), Charsets.ISO_8859_1)
 
             when (format) {
-                DownloadFormat.EBOOK, DownloadFormat.READALOUD -> {
+                DownloadFormat.EBOOK, DownloadFormat.READALOUD, DownloadFormat.AUDIOBOOK_RPF -> {
                     // EPUB and ZIP both start with PK (0x50 0x4B)
                     if (header[0] != 0x50.toByte() || header[1] != 0x4B.toByte()) {
                         // Check if it's HTML
@@ -483,14 +483,6 @@ object DownloadUtils {
                             return "Server returned an HTML error page instead of the audio file"
                         }
                         Log.w(TAG, "File magic bytes don't match audio: ${header.take(8).map { "0x%02x".format(it) }}")
-                    }
-                }
-                DownloadFormat.PDF -> {
-                    if (!headerStr.startsWith("%PDF")) {
-                        if (headerStr.contains("<") || headerStr.contains("html", ignoreCase = true)) {
-                            return "Server returned an HTML error page instead of the PDF"
-                        }
-                        Log.w(TAG, "File magic bytes don't match PDF: $headerStr")
                     }
                 }
             }
@@ -563,8 +555,8 @@ object DownloadUtils {
 
     enum class DownloadFormat {
         AUDIO,
+        AUDIOBOOK_RPF,
         EBOOK,
-        PDF,
         READALOUD
     }
 }

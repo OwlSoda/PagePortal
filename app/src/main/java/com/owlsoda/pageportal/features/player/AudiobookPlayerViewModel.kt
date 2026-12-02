@@ -177,11 +177,12 @@ class AudiobookPlayerViewModel @Inject constructor(
                     isLoading = false
                 )
                 
-                // Build media item
+                // Build media item with canonical book mediaId & Android Auto ContentProvider artwork URI
                 val mediaMetadata = MediaMetadata.Builder()
                     .setTitle(book.title)
-                    .setArtist(book.authors)
-                    .setArtworkUri(book.coverUrl?.let { android.net.Uri.parse(it) })
+                    .setArtist(com.owlsoda.pageportal.player.AndroidAutoMediaTree.formatAuthors(book.authors))
+                    .setArtworkUri(com.owlsoda.pageportal.player.AutoArtworkProvider.uriForBook(book.id))
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
                     .build()
                 
                 // Determine Media URI (Local vs Remote)
@@ -191,14 +192,8 @@ class AudiobookPlayerViewModel @Inject constructor(
                     val service = serviceManager.getService(book.serverId)
                     val streamUrl = if (service != null) {
                         try {
-                            // Try specialized stream URL first (for ABS/REST services)
-                            if (service is com.owlsoda.pageportal.services.audiobookshelf.AudiobookshelfService) {
-                                service.getStreamUrl(book.serviceBookId)
-                            } else {
-                                // Fallback to file download URL
-                                val details = service.getBookDetails(book.serviceBookId)
-                                details.files.firstOrNull { it.mimeType.startsWith("audio") }?.downloadUrl
-                            }
+                            val details = service.getBookDetails(book.serviceBookId)
+                            details.files.firstOrNull { it.mimeType.startsWith("audio") }?.downloadUrl
                         } catch (e: Exception) {
                             null
                         }
@@ -215,6 +210,7 @@ class AudiobookPlayerViewModel @Inject constructor(
                 }
                 
                 val mediaItem = MediaItem.Builder()
+                    .setMediaId(com.owlsoda.pageportal.player.AndroidAutoMediaTree.mediaIdForBook(book.id))
                     .setUri(mediaUri)
                     .setMediaMetadata(mediaMetadata)
                     .build()

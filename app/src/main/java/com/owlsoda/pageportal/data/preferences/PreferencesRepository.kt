@@ -45,6 +45,7 @@ class PreferencesRepository @Inject constructor(
         val READER_BRIGHTNESS = floatPreferencesKey("reader_brightness") // -1.0 = system, 0.0-1.0 = manual
         val READER_SMIL_HIGHLIGHT_COLOR = stringPreferencesKey("reader_smil_highlight_color")
         val READER_SMIL_UNDERLINE_COLOR = stringPreferencesKey("reader_smil_underline_color")
+        val READER_SMIL_HIGHLIGHT_STYLE = stringPreferencesKey("reader_smil_highlight_style")
         val READER_LIVE_SYNC_ENABLED = booleanPreferencesKey("reader_live_sync_enabled")
         
         // Gesture Settings
@@ -60,6 +61,11 @@ class PreferencesRepository @Inject constructor(
         val BOLD_TEXT_ENABLED = booleanPreferencesKey("bold_text_enabled")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val REDUCE_ANIMATIONS = booleanPreferencesKey("reduce_animations")
+
+        // Smart Download Policies
+        val WIFI_ONLY_DOWNLOADS = booleanPreferencesKey("wifi_only_downloads")
+        val AUTO_DOWNLOAD_NEXT_IN_SERIES = booleanPreferencesKey("auto_download_next_in_series")
+        val AUTO_EVICT_FINISHED_BOOKS = booleanPreferencesKey("auto_evict_finished_books")
     }
 
     val isOfflineModeEnabled: Flow<Boolean> = context.dataStore.data
@@ -216,6 +222,14 @@ class PreferencesRepository @Inject constructor(
         context.dataStore.edit { it[PreferencesKeys.READER_SMIL_UNDERLINE_COLOR] = color }
     }
 
+    val readerSmilHighlightStyle: Flow<String> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.READER_SMIL_HIGHLIGHT_STYLE] ?: "HIGHLIGHT" }
+
+    suspend fun setReaderSmilHighlightStyle(style: String) {
+        context.dataStore.edit { it[PreferencesKeys.READER_SMIL_HIGHLIGHT_STYLE] = style }
+    }
+
     val readerLiveSyncEnabled: Flow<Boolean> = context.dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { it[PreferencesKeys.READER_LIVE_SYNC_ENABLED] ?: false }
@@ -291,6 +305,31 @@ class PreferencesRepository @Inject constructor(
         context.dataStore.edit { it[PreferencesKeys.REDUCE_ANIMATIONS] = enabled }
     }
 
+    // Smart Download Policy Accessors
+    val wifiOnlyDownloads: Flow<Boolean> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.WIFI_ONLY_DOWNLOADS] ?: false }
+
+    suspend fun setWifiOnlyDownloads(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.WIFI_ONLY_DOWNLOADS] = enabled }
+    }
+
+    val autoDownloadNextInSeries: Flow<Boolean> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.AUTO_DOWNLOAD_NEXT_IN_SERIES] ?: false }
+
+    suspend fun setAutoDownloadNextInSeries(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.AUTO_DOWNLOAD_NEXT_IN_SERIES] = enabled }
+    }
+
+    val autoEvictFinishedBooks: Flow<Boolean> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.AUTO_EVICT_FINISHED_BOOKS] ?: false }
+
+    suspend fun setAutoEvictFinishedBooks(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.AUTO_EVICT_FINISHED_BOOKS] = enabled }
+    }
+
     suspend fun getPreferencesBackup(): AppPreferencesBackup {
         var backup = AppPreferencesBackup()
         context.dataStore.data.collect { prefs ->
@@ -346,7 +385,11 @@ class PreferencesRepository @Inject constructor(
             gestureTapCenter = prefs[PreferencesKeys.GESTURE_TAP_CENTER] ?: "MENU",
             gestureTapRight = prefs[PreferencesKeys.GESTURE_TAP_RIGHT] ?: "NEXT",
             rewindSeconds = prefs[PreferencesKeys.REWIND_SECONDS] ?: 10,
-            forwardSeconds = prefs[PreferencesKeys.FORWARD_SECONDS] ?: 30
+            forwardSeconds = prefs[PreferencesKeys.FORWARD_SECONDS] ?: 30,
+            readerSmilHighlightStyle = prefs[PreferencesKeys.READER_SMIL_HIGHLIGHT_STYLE] ?: "HIGHLIGHT",
+            wifiOnlyDownloads = prefs[PreferencesKeys.WIFI_ONLY_DOWNLOADS] ?: false,
+            autoDownloadNextInSeries = prefs[PreferencesKeys.AUTO_DOWNLOAD_NEXT_IN_SERIES] ?: false,
+            autoEvictFinishedBooks = prefs[PreferencesKeys.AUTO_EVICT_FINISHED_BOOKS] ?: false
         )
     }
 
@@ -373,6 +416,10 @@ class PreferencesRepository @Inject constructor(
             prefs[PreferencesKeys.GESTURE_TAP_RIGHT] = backup.gestureTapRight
             prefs[PreferencesKeys.REWIND_SECONDS] = backup.rewindSeconds
             prefs[PreferencesKeys.FORWARD_SECONDS] = backup.forwardSeconds
+            prefs[PreferencesKeys.READER_SMIL_HIGHLIGHT_STYLE] = backup.readerSmilHighlightStyle
+            prefs[PreferencesKeys.WIFI_ONLY_DOWNLOADS] = backup.wifiOnlyDownloads
+            prefs[PreferencesKeys.AUTO_DOWNLOAD_NEXT_IN_SERIES] = backup.autoDownloadNextInSeries
+            prefs[PreferencesKeys.AUTO_EVICT_FINISHED_BOOKS] = backup.autoEvictFinishedBooks
         }
     }
 }

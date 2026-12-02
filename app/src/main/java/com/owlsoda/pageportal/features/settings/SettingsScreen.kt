@@ -62,7 +62,6 @@ val settingsCategories = listOf(
 fun SettingsScreen(
     onBack: () -> Unit,
     onServersClick: () -> Unit = {},
-    onMatchReviewClick: () -> Unit = {},
     onStorageClick: () -> Unit = {},
     onSystemLogsClick: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
@@ -136,7 +135,6 @@ fun SettingsScreen(
                         state = state,
                         viewModel = viewModel,
                         onServersClick = onServersClick,
-                        onMatchReviewClick = onMatchReviewClick,
                         onStorageClick = onStorageClick,
                         onSystemLogsClick = onSystemLogsClick
                     )
@@ -217,7 +215,6 @@ fun SettingsCategoryDetail(
     state: SettingsState,
     viewModel: SettingsViewModel,
     onServersClick: () -> Unit,
-    onMatchReviewClick: () -> Unit,
     onStorageClick: () -> Unit,
     onSystemLogsClick: () -> Unit
 ) {
@@ -229,7 +226,7 @@ fun SettingsCategoryDetail(
             "general" -> item { GeneralSettings(state, viewModel) }
             "reading" -> item { ReadingSettings(state, viewModel) }
             "audio" -> item { AudioSettings(state, viewModel) }
-            "library" -> item { LibrarySettings(state, onServersClick, onMatchReviewClick) }
+            "library" -> item { LibrarySettings(state, onServersClick) }
             "storage" -> item { StorageSettings(state, viewModel, onStorageClick) }
             "accessibility" -> item { AccessibilitySettings(state, viewModel) }
             "diagnostics" -> item { DiagnosticsSettings(state, viewModel, onSystemLogsClick) }
@@ -683,22 +680,15 @@ fun AudioSettings(state: SettingsState, viewModel: SettingsViewModel) {
 @Composable
 fun LibrarySettings(
     state: SettingsState,
-    onServersClick: () -> Unit,
-    onMatchReviewClick: () -> Unit
+    onServersClick: () -> Unit
 ) {
     Column {
         SettingsSectionHeader("Management")
         SettingsItem(
             icon = Icons.Default.Dns,
             title = "Manage Servers",
-            subtitle = "Connect specific services",
+            subtitle = "Connect Storyteller servers",
             onClick = onServersClick
-        )
-        SettingsItem(
-            icon = Icons.Default.Merge,
-            title = "Match Review",
-            subtitle = "Fix incorrect book matches",
-            onClick = onMatchReviewClick
         )
     }
 }
@@ -711,7 +701,37 @@ fun StorageSettings(
     onStorageClick: () -> Unit
 ) {
     Column {
-        SettingsSectionHeader("Cache")
+        SettingsSectionHeader("Smart Download Policies")
+        SwitchSettingsItem(
+            icon = Icons.Default.Wifi,
+            title = "Wi-Fi Only Downloads",
+            subtitle = "Only download books over unmetered Wi-Fi networks",
+            checked = state.wifiOnlyDownloads,
+            onCheckedChange = { viewModel.setWifiOnlyDownloads(it) }
+        )
+        SwitchSettingsItem(
+            icon = Icons.Default.AutoAwesomeMotion,
+            title = "Auto-Download Next in Series",
+            subtitle = "Queue the next volume automatically when you finish a book",
+            checked = state.autoDownloadNextInSeries,
+            onCheckedChange = { viewModel.setAutoDownloadNextInSeries(it) }
+        )
+        SwitchSettingsItem(
+            icon = Icons.Default.CleaningServices,
+            title = "Auto-Evict Finished Books",
+            subtitle = "Reclaim storage from older completed books (keeps latest 3)",
+            checked = state.autoEvictFinishedBooks,
+            onCheckedChange = { viewModel.setAutoEvictFinishedBooks(it) }
+        )
+        SettingsItem(
+            icon = Icons.Default.DeleteOutline,
+            title = "Clean Up Finished Books Now",
+            subtitle = "Remove local downloads for older completed books",
+            showChevron = false,
+            onClick = { viewModel.evictFinishedBooksNow() }
+        )
+
+        SettingsSectionHeader("Cache & Storage")
         SettingsItem(
             icon = Icons.Default.DeleteSweep,
             title = "Clear Cache",

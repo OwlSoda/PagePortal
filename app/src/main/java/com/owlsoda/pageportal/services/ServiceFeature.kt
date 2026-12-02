@@ -6,6 +6,5 @@ enum class ServiceFeature {
     READALOUD_SYNC,
     DOWNLOAD,
     PROGRESS_SYNC,
-    METADATA_EDIT,
-    COMIC_READING
+    METADATA_EDIT
 }

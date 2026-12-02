@@ -1,238 +1,316 @@
 package com.owlsoda.pageportal.features.auth
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.owlsoda.pageportal.core.repository.AuthRepository
+import com.owlsoda.pageportal.data.repository.StorytellerV3Repository
 import com.owlsoda.pageportal.services.ServiceType
+import com.owlsoda.pageportal.services.storyteller.v3.StorytellerDeviceAuthManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import net.openid.appauth.AuthorizationRequest
-import net.openid.appauth.AuthorizationResponse
-import net.openid.appauth.AuthorizationService
-import net.openid.appauth.ResponseTypeValues
-import net.openid.appauth.TokenRequest
-import net.openid.appauth.AuthorizationException
-import android.net.Uri
-import com.owlsoda.pageportal.services.audiobookshelf.AudiobookshelfService
-import com.owlsoda.pageportal.services.storyteller.StorytellerService
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+
+enum class StorytellerAuthMethod {
+    BROWSER_SSO,
+    PASSWORD,
+    API_TOKEN
+}
 
 data class LoginUiState(
     val serverUrl: String = "",
     val useHttps: Boolean = true,
+    val authMethod: StorytellerAuthMethod = StorytellerAuthMethod.BROWSER_SSO,
     val username: String = "",
     val password: String = "",
-    val selectedService: Int = 0,
+    val apiToken: String = "",
+    val deviceUserCode: String? = null,
+    val deviceVerificationUrl: String? = null,
+    val browserLaunchUrl: String? = null,
+    val isPollingDeviceAuth: Boolean = false,
     val isLoading: Boolean = false,
     val error: String? = null,
-    val isLoggedIn: Boolean = false,
-    val oidcRequest: AuthorizationRequest? = null,
-    val isServiceSelected: Boolean = false,
-    val isAbsSsoAvailable: Boolean = false,
-    val browserUrl: String? = null
+    val isLoggedIn: Boolean = false
 )
 
 @HiltViewModel
 class LoginViewModel @Inject constructor(
     private val authRepository: AuthRepository,
-    private val oauthManager: OAuthManager,
-    savedStateHandle: androidx.lifecycle.SavedStateHandle
+    private val deviceAuthManager: StorytellerDeviceAuthManager,
+    private val storytellerV3Repository: StorytellerV3Repository,
+    savedStateHandle: SavedStateHandle
 ) : ViewModel() {
-    
+
     private val isAddingAccount: Boolean = savedStateHandle.get<Boolean>("addAccount") ?: false
     private val _uiState = MutableStateFlow(LoginUiState())
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
-    
-    // PKCE State for Audiobookshelf SSO
-    private var absPkceVerifier: String? = null
-    private var absPkceState: String? = null
-    
-    init {
 
-        // Check if user already has connected servers, ONLY if not adding a new account
+    private var devicePollJob: Job? = null
+
+    init {
         if (!isAddingAccount) {
             viewModelScope.launch {
                 if (authRepository.hasConnectedServers()) {
-                    _uiState.value = _uiState.value.copy(isLoggedIn = true)
+                    _uiState.update { it.copy(isLoggedIn = true) }
                 }
             }
         }
     }
-    
+
     fun updateServerUrl(url: String) {
         var cleanUrl = url.trim()
         var useHttps = _uiState.value.useHttps
-        
-        // If user pastes a full URL, extract the scheme and the rest
+
         if (cleanUrl.contains("://")) {
             useHttps = cleanUrl.startsWith("https://", ignoreCase = true)
             cleanUrl = cleanUrl.substringAfter("://")
         }
-        
-        _uiState.value = _uiState.value.copy(
-            serverUrl = cleanUrl, 
-            useHttps = useHttps,
-            error = null
-        )
-        
-        val fullUrl = if (useHttps) "https://$cleanUrl" else "http://$cleanUrl"
-        
-        // Debounced or direct check for ABS SSO
-        if (_uiState.value.selectedService == 1 && cleanUrl.isNotBlank()) {
-            viewModelScope.launch {
-                val isSsoAvailable = authRepository.checkAbsSso(fullUrl)
-                _uiState.value = _uiState.value.copy(isAbsSsoAvailable = isSsoAvailable)
-            }
+
+        _uiState.update {
+            it.copy(serverUrl = cleanUrl, useHttps = useHttps, error = null)
         }
     }
 
     fun toggleScheme() {
-        val newUseHttps = !_uiState.value.useHttps
-        _uiState.value = _uiState.value.copy(useHttps = newUseHttps)
-        
-        // Re-check SSO if needed
-        val cleanUrl = _uiState.value.serverUrl
-        if (_uiState.value.selectedService == 1 && cleanUrl.isNotBlank()) {
-            val fullUrl = if (newUseHttps) "https://$cleanUrl" else "http://$cleanUrl"
-            viewModelScope.launch {
-                val isSsoAvailable = authRepository.checkAbsSso(fullUrl)
-                _uiState.value = _uiState.value.copy(isAbsSsoAvailable = isSsoAvailable)
-            }
-        }
+        _uiState.update { it.copy(useHttps = !it.useHttps) }
     }
-    
+
+    fun selectAuthMethod(method: StorytellerAuthMethod) {
+        cancelDeviceAuth()
+        _uiState.update { it.copy(authMethod = method, error = null) }
+    }
+
     fun updateUsername(username: String) {
-        _uiState.value = _uiState.value.copy(username = username, error = null)
+        _uiState.update { it.copy(username = username, error = null) }
     }
-    
+
     fun updatePassword(password: String) {
-        _uiState.value = _uiState.value.copy(password = password, error = null)
+        _uiState.update { it.copy(password = password, error = null) }
     }
-    
-    fun selectService(index: Int) {
-        _uiState.value = _uiState.value.copy(
-            selectedService = index, 
-            isServiceSelected = true,
-            error = null,
-            isAbsSsoAvailable = false, // Reset SSO availability when changing service
-            serverUrl = "", // Reset fields when changing service
-            username = "",
-            password = ""
-        )
-        
-        // Check for SSO if ABS is selected and URL is present
-        if (index == 1 && _uiState.value.serverUrl.startsWith("http")) {
-            viewModelScope.launch {
-                val isSsoAvailable = authRepository.checkAbsSso(_uiState.value.serverUrl)
-                _uiState.value = _uiState.value.copy(isAbsSsoAvailable = isSsoAvailable)
-            }
+
+    fun updateApiToken(token: String) {
+        _uiState.update { it.copy(apiToken = token, error = null) }
+    }
+
+    fun consumeBrowserLaunchUrl() {
+        _uiState.update { it.copy(browserLaunchUrl = null) }
+    }
+
+    fun updateError(message: String) {
+        _uiState.update { it.copy(error = message, isLoading = false, isPollingDeviceAuth = false) }
+    }
+
+    fun cancelDeviceAuth() {
+        devicePollJob?.cancel()
+        devicePollJob = null
+        _uiState.update {
+            it.copy(
+                deviceUserCode = null,
+                deviceVerificationUrl = null,
+                browserLaunchUrl = null,
+                isPollingDeviceAuth = false,
+                isLoading = false
+            )
         }
     }
-    
-    fun clearServiceSelection() {
-        _uiState.value = _uiState.value.copy(
-            isServiceSelected = false,
-            error = null
-        )
-    }
-    
-    fun updateError(message: String) {
-        _uiState.value = _uiState.value.copy(error = message, isLoading = false)
-    }
-    
-    fun clearOidcRequest() {
-        _uiState.value = _uiState.value.copy(oidcRequest = null)
+
+    private fun normalizedBaseUrl(): String? {
+        val state = _uiState.value
+        if (state.serverUrl.isBlank()) return null
+        val scheme = if (state.useHttps) "https" else "http"
+        return "$scheme://${state.serverUrl.trim().trimEnd('/')}"
     }
 
-    fun clearBrowserUrl() {
-        _uiState.value = _uiState.value.copy(browserUrl = null)
+    /**
+     * Starts RFC 8628 Device Authorization Grant for Browser/OIDC/SSO sign-in.
+     * Opens the verification URL in a Chrome Custom Tab while polling for approval.
+     */
+    fun startBrowserDeviceLogin() {
+        val baseUrl = normalizedBaseUrl()
+        if (baseUrl == null) {
+            updateError("Please enter your Storyteller server URL")
+            return
+        }
+
+        cancelDeviceAuth()
+        _uiState.update { it.copy(isLoading = true, error = null) }
+
+        devicePollJob = viewModelScope.launch {
+            val startResult = deviceAuthManager.start(baseUrl)
+            startResult.fold(
+                onFailure = { error ->
+                    val hint = if (error.message?.contains("404") == true) {
+                        "Browser/SSO device login requires Storyteller v3. Use Password or API Token for v2 servers."
+                    } else {
+                        error.message ?: "Could not start browser login"
+                    }
+                    _uiState.update { it.copy(isLoading = false, error = hint) }
+                },
+                onSuccess = { session ->
+                    val openUrl = session.verificationUriComplete ?: session.verificationUri
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isPollingDeviceAuth = true,
+                            deviceUserCode = session.userCode,
+                            deviceVerificationUrl = session.verificationUri,
+                            browserLaunchUrl = openUrl
+                        )
+                    }
+
+                    when (
+                        val outcome = deviceAuthManager.pollUntilComplete(
+                            serverUrl = baseUrl,
+                            deviceCode = session.deviceCode,
+                            initialIntervalSeconds = session.interval,
+                            expiresInSeconds = session.expiresIn
+                        )
+                    ) {
+                        is StorytellerDeviceAuthManager.PollOutcome.Approved -> {
+                            val saveResult = authRepository.loginWithToken(
+                                serviceType = ServiceType.STORYTELLER,
+                                serverUrl = baseUrl,
+                                token = outcome.accessToken,
+                                username = outcome.user.displayUsername,
+                                userId = outcome.user.id.ifBlank { null }
+                            )
+                            saveResult.fold(
+                                onSuccess = { server ->
+                                    runCatching { storytellerV3Repository.refreshCapabilities(server) }
+                                    _uiState.update {
+                                        it.copy(
+                                            isPollingDeviceAuth = false,
+                                            deviceUserCode = null,
+                                            isLoggedIn = true
+                                        )
+                                    }
+                                },
+                                onFailure = { err ->
+                                    updateError(err.message ?: "Failed to save Storyteller session")
+                                }
+                            )
+                        }
+                        StorytellerDeviceAuthManager.PollOutcome.Denied -> {
+                            updateError("Sign-in request was denied in the browser.")
+                        }
+                        StorytellerDeviceAuthManager.PollOutcome.Expired -> {
+                            updateError("Sign-in code expired. Please try again.")
+                        }
+                        is StorytellerDeviceAuthManager.PollOutcome.Failed -> {
+                            updateError(outcome.message)
+                        }
+                    }
+                }
+            )
+        }
     }
 
-    
-    fun login(serviceIndex: Int) {
+    /**
+     * Authenticates using a Storyteller personal API Token (`GET /api/v2/user` validation).
+     */
+    fun loginWithApiToken() {
+        val baseUrl = normalizedBaseUrl()
+        val token = _uiState.value.apiToken.trim()
+        if (baseUrl == null) {
+            updateError("Please enter your Storyteller server URL")
+            return
+        }
+        if (token.isBlank()) {
+            updateError("Please paste your Storyteller API token")
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, error = null) }
+            val validation = deviceAuthManager.validateApiToken(baseUrl, token)
+            validation.fold(
+                onFailure = { err ->
+                    updateError(err.message ?: "API token could not be verified")
+                },
+                onSuccess = { user ->
+                    val saveResult = authRepository.loginWithToken(
+                        serviceType = ServiceType.STORYTELLER,
+                        serverUrl = baseUrl,
+                        token = token,
+                        username = user.displayUsername,
+                        userId = user.id.ifBlank { null }
+                    )
+                    saveResult.fold(
+                        onSuccess = { server ->
+                            runCatching { storytellerV3Repository.refreshCapabilities(server) }
+                            _uiState.update { it.copy(isLoading = false, isLoggedIn = true) }
+                        },
+                        onFailure = { err ->
+                            updateError(err.message ?: "Failed to save server connection")
+                        }
+                    )
+                }
+            )
+        }
+    }
+
+    /**
+     * Authenticates with classic Storyteller username/email + password.
+     */
+    fun login() {
         viewModelScope.launch {
             try {
                 val state = _uiState.value
-                
-                if (state.serverUrl.isBlank()) {
-                    _uiState.value = state.copy(error = "Please enter a server URL")
+                val baseUrl = normalizedBaseUrl()
+
+                if (baseUrl == null) {
+                    updateError("Please enter a Storyteller server URL")
                     return@launch
                 }
                 if (state.username.isBlank()) {
-                    _uiState.value = state.copy(error = "Please enter a username")
+                    updateError("Please enter a username or email")
                     return@launch
                 }
                 if (state.password.isBlank()) {
-                    _uiState.value = state.copy(error = "Please enter a password")
+                    updateError("Please enter a password")
                     return@launch
                 }
-                
-                val serviceType = when (serviceIndex) {
-                    0 -> ServiceType.STORYTELLER
-                    1 -> ServiceType.AUDIOBOOKSHELF
-                    2 -> ServiceType.BOOKLORE
-                    else -> ServiceType.STORYTELLER
-                }
-                
-                // Normalize URL (remove trailing slashes)
-                val scheme = state.useHttps.let { if (it) "https" else "http" }
-                val normalizedUrl = "${scheme}://${state.serverUrl.trim().trimEnd('/')}"
-                
-                _uiState.value = state.copy(isLoading = true, error = null)
-                
-                try {
-                    val result = authRepository.login(
-                        serviceType = serviceType,
-                        serverUrl = normalizedUrl,
-                        username = state.username,
-                        password = state.password
-                    )
-                    
-                    result.fold(
-                        onSuccess = {
-                            _uiState.value = _uiState.value.copy(
-                                isLoading = false,
-                                isLoggedIn = true
-                            )
-                        },
-                        onFailure = { error ->
-                            val errorMessage = when {
-                                error.message?.contains("timeout", ignoreCase = true) == true ->
-                                    "Connection timeout. Please check your server URL and network connection."
-                                error.message?.contains("refused", ignoreCase = true) == true ->
-                                    "Connection refused. Is the server running?"
-                                error.message?.contains("host", ignoreCase = true) == true ->
-                                    "Cannot reach server. Please check the URL."
-                                else -> error.message ?: "Login failed. Please check your credentials."
-                            }
-                            
-                            _uiState.value = _uiState.value.copy(
-                                isLoading = false,
-                                error = errorMessage
-                            )
-                        }
-                    )
-                } catch (e: Exception) {
-                    // Catch any unexpected exceptions to prevent crashes
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        error = "Unexpected error: ${e.javaClass.simpleName}: ${e.message ?: "Unknown error"}"
-                    )
-                    e.printStackTrace()
-                }
-            } catch (e: Throwable) {
-                // Ultimate catch-all to prevent ANY crash
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    error = "CRITICAL ERROR: ${e.javaClass.name}: ${e.message}\nStack: ${e.stackTraceToString().take(200)}"
+
+                _uiState.update { it.copy(isLoading = true, error = null) }
+
+                val result = authRepository.login(
+                    serviceType = ServiceType.STORYTELLER,
+                    serverUrl = baseUrl,
+                    username = state.username,
+                    password = state.password
                 )
-                e.printStackTrace()
+
+                result.fold(
+                    onSuccess = { server ->
+                        runCatching { storytellerV3Repository.refreshCapabilities(server) }
+                        _uiState.update { it.copy(isLoading = false, isLoggedIn = true) }
+                    },
+                    onFailure = { error ->
+                        val errorMessage = when {
+                            error.message?.contains("timeout", ignoreCase = true) == true ->
+                                "Connection timeout. Please check your server URL and network connection."
+                            error.message?.contains("refused", ignoreCase = true) == true ->
+                                "Connection refused. Is your Storyteller server running?"
+                            error.message?.contains("host", ignoreCase = true) == true ->
+                                "Cannot reach server. Please check the URL."
+                            else -> error.message ?: "Login failed. Please check your credentials."
+                        }
+                        updateError(errorMessage)
+                    }
+                )
+            } catch (e: Exception) {
+                updateError("Unexpected error: ${e.message ?: e.javaClass.simpleName}")
             }
         }
+    }
+
+    override fun onCleared() {
+        devicePollJob?.cancel()
+        super.onCleared()
     }
 }
