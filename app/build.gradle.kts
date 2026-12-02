@@ -34,12 +34,17 @@ android {
         localProperties.load(localPropertiesFile.inputStream())
     }
 
+    val releaseKeystoreFile = file("../portal-release.jks")
+    val hasReleaseKeystore = releaseKeystoreFile.exists()
+
     signingConfigs {
-        create("release") {
-            storeFile = file("../portal-release.jks")
-            storePassword = localProperties.getProperty("signing.storePassword") ?: ""
-            keyAlias = localProperties.getProperty("signing.keyAlias") ?: ""
-            keyPassword = localProperties.getProperty("signing.keyPassword") ?: ""
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = localProperties.getProperty("signing.storePassword") ?: ""
+                keyAlias = localProperties.getProperty("signing.keyAlias") ?: ""
+                keyPassword = localProperties.getProperty("signing.keyPassword") ?: ""
+            }
         }
     }
 
@@ -47,7 +52,11 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

@@ -1,6 +1,4 @@
-# Preservation for reflection and GSON
--dontshrink
--dontoptimize
+# Keep class/method names readable in crash reports while allowing R8 to shrink unused code & icons
 -dontobfuscate
 -keepattributes Signature, InnerClasses, EnclosingMethod, *Annotation*, SourceFile, LineNumberTable
 -keepattributes RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations, AnnotationDefault
@@ -32,11 +30,13 @@
 -keep class com.owlsoda.pageportal.core.database.entity.** { *; }
 -keep class com.owlsoda.pageportal.services.** { *; }
 -keep class com.owlsoda.pageportal.services.storyteller.** { *; }
--keep class com.owlsoda.pageportal.services.audiobookshelf.** { *; }
--keep class com.owlsoda.pageportal.services.booklore.** { *; }
 -keep class com.owlsoda.pageportal.network.** { *; }
 -keep class com.owlsoda.pageportal.data.preferences.** { *; }
 -keep class com.owlsoda.pageportal.data.importer.** { *; }
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+-dontwarn javax.annotation.**
 
 # PagePortal Features (Broad protection for UI models and states)
 -keep class com.owlsoda.pageportal.features.** { *; }
@@ -83,3 +83,33 @@
 -dontwarn com.google.crypto.tink.util.KeysDownloader
 -keep class com.google.crypto.tink.** { *; }
 -keep class androidx.security.crypto.** { *; }
+
+# kotlinx.serialization (Storyteller v3 API & foliate-js bridge DTOs)
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keepclassmembers class kotlinx.serialization.json.** {
+    *** Companion;
+}
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class com.owlsoda.pageportal.**$$serializer { *; }
+-keepclassmembers class com.owlsoda.pageportal.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.owlsoda.pageportal.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# WebView @JavascriptInterface bridge for foliate-js
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
+# Android Auto, Media3 PlaybackService, Quick Settings Tile & AppWidget
+-keep class com.owlsoda.pageportal.player.** { *; }
+-keep class com.owlsoda.pageportal.system.** { *; }
+-keep class com.owlsoda.pageportal.widget.** { *; }
+-keep class com.owlsoda.pageportal.workers.** { *; }
+-dontwarn okhttp3.sse.**
+
