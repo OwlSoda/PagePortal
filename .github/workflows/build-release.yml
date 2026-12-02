@@ -38,19 +38,20 @@ jobs:
           gradle-version: '8.13'
 
       - name: Configure optional release keystore from secrets
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > portal-release.jks
-          cat <<EOF >> local.properties
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > portal-release.jks
+            cat <<EOF >> local.properties
           signing.storePassword=$SIGNING_STORE_PASSWORD
           signing.keyAlias=$SIGNING_KEY_ALIAS
           signing.keyPassword=$SIGNING_KEY_PASSWORD
           EOF
+          fi
 
       - name: Run unit tests & build release APK
         run: gradle testDebugUnitTest assembleRelease --no-daemon
