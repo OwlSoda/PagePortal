@@ -65,6 +65,7 @@ fun BookDetailScreen(
     onTagClick: (String) -> Unit,
     onOpenWebReader: (String) -> Unit,
     onEditClick: (Long) -> Unit,
+    onViewAlignmentReport: (Long) -> Unit = {},
     viewModel: BookDetailViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
@@ -113,6 +114,14 @@ fun BookDetailScreen(
                         showMenu = false
                     },
                     leadingIcon = { Icon(Icons.Default.Edit, null) }
+                )
+                DropdownMenuItem(
+                    text = { Text("CTC Alignment Report") },
+                    onClick = {
+                        state.book?.id?.let { onViewAlignmentReport(it) }
+                        showMenu = false
+                    },
+                    leadingIcon = { Icon(Icons.Default.Assessment, null) }
                 )
                 DropdownMenuItem(
                     text = { Text("Unlink Book") },
@@ -295,7 +304,33 @@ fun BookDetailScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(32.dp))
+                        // Interactive Storyteller 5-Star Rating
+                        LaunchedEffect(book.id) {
+                            viewModel.loadRating(book)
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val currentStars = state.userRating ?: 0f
+                            for (star in 1..5) {
+                                val filled = currentStars >= star
+                                IconButton(
+                                    onClick = { viewModel.setUserRating(star.toFloat()) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (filled) Icons.Default.Star else Icons.Default.StarBorder,
+                                        contentDescription = "Rate $star stars",
+                                        tint = if (filled) Color(0xFFFFB300) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(20.dp))
 
                         // Primary Actions (FlowRow for responsiveness)
                         @OptIn(ExperimentalLayoutApi::class)

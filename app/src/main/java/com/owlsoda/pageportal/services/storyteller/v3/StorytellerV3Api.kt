@@ -160,6 +160,9 @@ interface StorytellerV3Api {
     @GET("api/v2/jobs")
     suspend fun listJobs(): List<V3JobDto>
 
+    @GET("api/v2/jobs/estimate")
+    suspend fun getJobEstimate(): Response<V3JobEstimateDto>
+
     @POST("api/v2/books/{bookId}/process")
     suspend fun startAlignment(
         @Path("bookId") bookId: String,
@@ -168,4 +171,20 @@ interface StorytellerV3Api {
 
     @DELETE("api/v2/books/{bookId}/process")
     suspend fun cancelAlignment(@Path("bookId") bookId: String): Response<Unit>
+
+    @GET("api/v2/books/{bookId}/alignment-report")
+    suspend fun getAlignmentReport(
+        @Path("bookId") bookId: String
+    ): Response<V3AlignmentReportDto>
+
+    @GET("api/v2/books/{bookId}/alignment-decisions")
+    suspend fun getAlignmentDecisions(
+        @Path("bookId") bookId: String
+    ): Response<List<V3AlignmentDecisionDto>>
+
+    @PUT("api/v2/books/{bookId}/alignment-decisions")
+    suspend fun putAlignmentDecision(
+        @Path("bookId") bookId: String,
+        @Body request: UpdateAlignmentDecisionRequest
+    ): Response<V3AlignmentDecisionDto>
 }

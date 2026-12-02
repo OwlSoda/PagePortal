@@ -302,6 +302,58 @@ data class V3JobDto(
     val error: String? = null
 )
 
+@Serializable
+data class V3JobEstimateDto(
+    val queueLength: Int = 0,
+    val estimatedWaitSeconds: Double? = null,
+    val activeJobs: Int = 0
+)
+
+@Serializable
+data class V3AlignmentChapterDto(
+    val href: String = "",
+    val title: String? = null,
+    val grade: String? = null,
+    val coverage: Double? = null,
+    val confidence: Double? = null,
+    val alignedWords: Int? = null,
+    val totalWords: Int? = null,
+    val status: String? = null,
+    val warnings: List<String> = emptyList()
+)
+
+@Serializable
+data class V3AlignmentReportDto(
+    val bookUuid: String? = null,
+    val engine: String? = null,
+    val grade: String? = null,
+    val overallScore: Double? = null,
+    val coverage: Double? = null,
+    val totalChapters: Int = 0,
+    val alignedChapters: Int = 0,
+    val warnings: List<String> = emptyList(),
+    val chapters: List<V3AlignmentChapterDto> = emptyList(),
+    val generatedAt: String? = null
+)
+
+@Serializable
+data class V3AlignmentDecisionDto(
+    val id: String? = null,
+    val chapterHref: String,
+    val decision: String, // "ACCEPT", "SKIP", "REALIGN", "OVERRIDE"
+    val offsetMs: Long? = null,
+    val note: String? = null,
+    val updatedAt: String? = null
+)
+
+@Serializable
+data class UpdateAlignmentDecisionRequest(
+    val chapterHref: String,
+    val decision: String,
+    val offsetMs: Long? = null,
+    val note: String? = null
+)
+
 // ─── Real-Time Server-Sent Events (/api/v2/events) ───────────────────────────
 
 @Serializable

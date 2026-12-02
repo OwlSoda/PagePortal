@@ -123,6 +123,7 @@ object DownloadUtils {
         val baseFileName = getBaseFileName(book)
         val fileName = when (format) {
             DownloadFormat.AUDIO -> "$baseFileName.m4b"
+            DownloadFormat.AUDIOBOOK_RPF -> "$baseFileName.rpf.zip"
             DownloadFormat.EBOOK -> "$baseFileName.epub"
             DownloadFormat.READALOUD -> "$baseFileName (readaloud).epub"
         }
@@ -138,6 +139,7 @@ object DownloadUtils {
         
         val fileName = when (format) {
             DownloadFormat.AUDIO -> "book_${bookId}_audio.tmp"
+            DownloadFormat.AUDIOBOOK_RPF -> "book_${bookId}_rpf.tmp"
             DownloadFormat.EBOOK -> "book_${bookId}_ebook.tmp"
             DownloadFormat.READALOUD -> "book_${bookId}_readaloud.tmp"
         }
@@ -462,7 +464,7 @@ object DownloadUtils {
             val headerStr = String(header, 0, minOf(header.size, 5), Charsets.ISO_8859_1)
 
             when (format) {
-                DownloadFormat.EBOOK, DownloadFormat.READALOUD -> {
+                DownloadFormat.EBOOK, DownloadFormat.READALOUD, DownloadFormat.AUDIOBOOK_RPF -> {
                     // EPUB and ZIP both start with PK (0x50 0x4B)
                     if (header[0] != 0x50.toByte() || header[1] != 0x4B.toByte()) {
                         // Check if it's HTML
@@ -553,6 +555,7 @@ object DownloadUtils {
 
     enum class DownloadFormat {
         AUDIO,
+        AUDIOBOOK_RPF,
         EBOOK,
         READALOUD
     }

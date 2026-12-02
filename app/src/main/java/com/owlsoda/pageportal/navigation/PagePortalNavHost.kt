@@ -91,6 +91,9 @@ sealed class Screen(val route: String) {
     }
     object GlobalSearch : Screen("global_search")
     object QueueDashboard : Screen("queue_dashboard")
+    object AlignmentReport : Screen("alignment_report/{bookId}") {
+        fun createRoute(bookId: Long) = "alignment_report/$bookId"
+    }
     object SystemLogs : Screen("system_logs")
 }
 
@@ -456,6 +459,9 @@ fun PagePortalNavHost(
                                         },
                                         onEditClick = { id ->
                                             navController.navigate(Screen.EditBook.createRoute(id))
+                                        },
+                                        onViewAlignmentReport = { id ->
+                                            navController.navigate(Screen.AlignmentReport.createRoute(id))
                                         }
                                     )
                                 }
@@ -528,6 +534,20 @@ fun PagePortalNavHost(
 
                             composable(Screen.QueueDashboard.route) {
                                 com.owlsoda.pageportal.features.queue.QueueDashboardScreen(
+                                    onBack = { navController.popBackStack() },
+                                    onOpenAlignmentReport = { id ->
+                                        navController.navigate(Screen.AlignmentReport.createRoute(id))
+                                    }
+                                )
+                            }
+
+                            composable(
+                                route = Screen.AlignmentReport.route,
+                                arguments = listOf(navArgument("bookId") { type = NavType.LongType })
+                            ) { backStackEntry ->
+                                val id = backStackEntry.arguments?.getLong("bookId") ?: return@composable
+                                com.owlsoda.pageportal.features.alignment.AlignmentReportScreen(
+                                    bookId = id,
                                     onBack = { navController.popBackStack() }
                                 )
                             }
