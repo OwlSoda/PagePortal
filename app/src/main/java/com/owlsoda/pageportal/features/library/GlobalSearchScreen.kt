@@ -36,6 +36,8 @@ fun GlobalSearchScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -53,7 +55,9 @@ fun GlobalSearchScreen(
                             unfocusedIndicatorColor = Color.Transparent
                         ),
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        singleLine = true
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focusManager.clearFocus() })
                     )
                 },
                 navigationIcon = {
