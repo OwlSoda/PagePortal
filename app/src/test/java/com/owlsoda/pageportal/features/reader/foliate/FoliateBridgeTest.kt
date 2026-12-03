@@ -92,21 +92,43 @@ class FoliateBridgeTest {
     }
 
     @Test
-    fun `BookFilePathHandler streams local EPUB with proper MIME type and CORS header`() {
+    fun `BookFilePathHandler streams local EPUB manifest and individual entries on demand`() {
         val sampleEpub = tempFolder.newFile("sample.epub")
-        val bytes = "PK\u0003\u0004MOCK_EPUB_PAYLOAD".toByteArray()
-        sampleEpub.writeBytes(bytes)
+        java.util.zip.ZipOutputStream(java.io.FileOutputStream(sampleEpub)).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("META-INF/container.xml"))
+            zip.write("<container/>".toByteArray())
+            zip.closeEntry()
+            zip.putNextEntry(java.util.zip.ZipEntry("OEBPS/ch1.xhtml"))
+            zip.write("<html><body>Hello</body></html>".toByteArray())
+            zip.closeEntry()
+        }
 
         val handler = BookFilePathHandler { sampleEpub }
-        val response = handler.handle("book.epub")
-        assertNotNull(response)
-        assertEquals("application/epub+zip", response?.mimeType)
-        assertEquals(200, response?.statusCode)
-        assertEquals("*", response?.responseHeaders?.get("Access-Control-Allow-Origin"))
-        assertEquals(bytes.size.toString(), response?.responseHeaders?.get("Content-Length"))
-        assertEquals(bytes.decodeToString(), response?.data?.readBytes()?.decodeToString())
+
+        // 1. On-demand manifest.json
+        val manifestResp = handler.handle("manifest.json")
+        assertNotNull(manifestResp)
+        assertEquals("application/json", manifestResp?.mimeType)
+        val manifestBody = manifestResp!!.data.readBytes().decodeToString()
+        assertTrue(manifestBody.contains("META-INF/container.xml"))
+        assertTrue(manifestBody.contains("OEBPS/ch1.xhtml"))
+
+        // 2. On-demand single ZIP entry
+        val entryResp = handler.handle("entry/OEBPS/ch1.xhtml")
+        assertNotNull(entryResp)
+        assertEquals("application/xhtml+xml", entryResp?.mimeType)
+        assertEquals("<html><body>Hello</body></html>", entryResp!!.data.readBytes().decodeToString())
+
+        // 3. Whole-file fallback still works
+        val wholeResp = handler.handle("book.epub")
+        assertNotNull(wholeResp)
+        assertEquals("application/epub+zip", wholeResp?.mimeType)
+
+        // 4. ES Module MIME-type fixer guarantees application/javascript for .js/.mjs
+        assertEquals("application/javascript", MimeFixingAssetsPathHandler.guessAssetMimeType("reader/foliate-js/view.js"))
+        assertEquals("text/css", MimeFixingAssetsPathHandler.guessAssetMimeType("reader/style.css"))
 
         val missingHandler = BookFilePathHandler { null }
-        assertNull(missingHandler.handle("book.epub"))
+        assertNull(missingHandler.handle("manifest.json"))
     }
 }

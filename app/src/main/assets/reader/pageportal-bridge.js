@@ -1,6 +1,6 @@
 import "./foliate-js/view.js"
+import { EPUB } from "./foliate-js/epub.js"
 
-const HIGHLIGHT_STYLE_ID = "pageportal-reader-style"
 const ACTIVE_CLASS = "pp-readaloud-active"
 const DIM_ROOT_CLASS = "pp-readaloud-dim"
 
@@ -39,6 +39,69 @@ function notifyNative(method, payload) {
   } catch (e) {
     console.error("PagePortalNative error:", method, e)
   }
+}
+
+function encodeEntryPath(entryPath) {
+  return String(entryPath)
+    .replace(/^\/+/, "")
+    .split("/")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/")
+}
+
+/**
+ * Streams individual EPUB entries on-demand from native BookFilePathHandler (/book/manifest.json + /book/entry/...).
+ * Avoids allocating 200MB-2GB ReadAloud EPUB archives into WebView JS RAM, eliminating OOM white screens.
+ */
+async function buildOnDemandEpubBook(manifestUrl) {
+  const res = await fetch(manifestUrl)
+  if (!res.ok) {
+    throw new Error(`Failed to load EPUB manifest (HTTP ${res.status})`)
+  }
+  const manifest = await res.json()
+  const rawEntries = manifest.entries || {}
+  const entrySizes = new Map(Object.entries(rawEntries))
+  if (entrySizes.size === 0) {
+    throw new Error("EPUB archive contains no readable entries")
+  }
+
+  const baseEntryUrl = manifestUrl.replace(/manifest\.json(\?.*)?$/, "entry/")
+
+  const resolveKey = (name) => {
+    if (!name) return null
+    const clean = String(name).replace(/^\/+/, "")
+    if (entrySizes.has(clean)) return clean
+    try {
+      const decoded = decodeURIComponent(clean)
+      if (entrySizes.has(decoded)) return decoded
+    } catch (_) {}
+    return null
+  }
+
+  const loader = {
+    entries: Array.from(entrySizes.keys()).map((filename) => ({ filename })),
+    loadText: async (name) => {
+      const key = resolveKey(name)
+      if (!key) return null
+      const r = await fetch(`${baseEntryUrl}${encodeEntryPath(key)}`)
+      if (!r.ok) return null
+      return await r.text()
+    },
+    loadBlob: async (name, type) => {
+      const key = resolveKey(name)
+      if (!key) return null
+      const r = await fetch(`${baseEntryUrl}${encodeEntryPath(key)}`)
+      if (!r.ok) return null
+      const blob = await r.blob()
+      return type ? blob.slice(0, blob.size, type) : blob
+    },
+    getSize: (name) => {
+      const key = resolveKey(name)
+      return key ? entrySizes.get(key) ?? 0 : 0
+    },
+  }
+
+  return await new EPUB(loader).init()
 }
 
 function buildContentCss(cfg) {
@@ -127,8 +190,6 @@ function applyRendererLayout(cfg) {
   renderer.setAttribute("flow", cfg.flow === "scrolled" ? "scrolled" : "paginated")
   renderer.setAttribute("max-column-count", String(cfg.maxColumnCount || 1))
 
-  // On foldable BookPosture or wide unfolded displays, align the center column gap
-  // with the physical hinge width so no text ever splits across the fold crease.
   const marginPct = Math.max(2, Math.min(18, Number(cfg.marginPercent) || 6))
   if (cfg.maxColumnCount >= 2 && cfg.hingeGapPx > 0) {
     const gapPct = Math.max(marginPct, Math.ceil((cfg.hingeGapPx / Math.max(window.innerWidth, 1)) * 100) + 4)
@@ -147,10 +208,9 @@ function attachDocumentListeners(doc, index) {
   doc.addEventListener("click", (ev) => {
     const target = ev.target
     if (target && target.closest && target.closest("a[href]")) {
-      return // Allow links & footnotes to work natively
+      return
     }
 
-    // Check if the user tapped a SMIL/ReadAloud sentence span (tap-to-seek)
     const spanWithId = target && target.closest ? target.closest("span[id], p[id]") : null
     if (spanWithId && spanWithId.id && lastLoadedHref) {
       notifyNative("onSpanTapped", {
@@ -160,7 +220,6 @@ function attachDocumentListeners(doc, index) {
       })
     }
 
-    // Tap zones: left 25% = prev, right 25% = next, center 50% = toggle chrome
     const width = window.innerWidth || 1
     const clientX = ev.screenX !== undefined ? ev.clientX : width / 2
     const relX = clientX / width
@@ -251,7 +310,14 @@ async function openBook(bookUrl, initialTarget) {
       notifyNative("onRelocate", payload)
     })
 
-    await view.open(bookUrl)
+    // Prefer streaming individual EPUB entries on demand via /book/manifest.json
+    if (typeof bookUrl === "string" && bookUrl.endsWith("manifest.json")) {
+      const epubBook = await buildOnDemandEpubBook(bookUrl)
+      await view.open(epubBook)
+    } else {
+      await view.open(bookUrl)
+    }
+
     applyRendererLayout(currentConfig)
 
     const toc = flattenToc(view.book?.toc || [])
@@ -263,7 +329,12 @@ async function openBook(bookUrl, initialTarget) {
 
     if (initialTarget && initialTarget.length > 0) {
       isProgrammaticNavigation = true
-      await view.init({ lastLocation: initialTarget })
+      try {
+        await view.init({ lastLocation: initialTarget })
+      } catch (_) {
+        isProgrammaticNavigation = true
+        await view.init({ showTextStart: true })
+      }
     } else {
       isProgrammaticNavigation = true
       await view.init({ showTextStart: true })
@@ -292,7 +363,6 @@ async function highlightSpan(href, fragmentId, autoTurnPage = true) {
       }
     }
 
-    // If the span lives in a different chapter, navigate there first
     if (!foundEl && href && autoTurnPage) {
       isProgrammaticNavigation = true
       await view.goTo(`${href}#${fragmentId}`)
@@ -316,8 +386,6 @@ async function highlightSpan(href, fragmentId, autoTurnPage = true) {
       foundDoc.body.classList.add(DIM_ROOT_CLASS)
     }
 
-    // Mid-sentence page flip: if any part of the highlighted span is outside
-    // the visible viewport in paginated mode, smoothly advance to its location.
     if (autoTurnPage) {
       const rect = foundEl.getBoundingClientRect()
       const vw = window.innerWidth || 1

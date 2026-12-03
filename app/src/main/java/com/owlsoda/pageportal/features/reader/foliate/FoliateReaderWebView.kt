@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -26,21 +27,176 @@ import androidx.webkit.WebViewAssetLoader
 import com.owlsoda.pageportal.ui.adaptive.LocalFoldableState
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.FilterInputStream
+import java.io.InputStream
+import java.net.URLDecoder
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.zip.ZipFile
 
 /**
- * [WebViewAssetLoader.PathHandler] that streams a local EPUB / ReadAloud archive directly to
- * `foliate-js` over `https://appassets.androidplatform.net/book/book.epub` with zero file-URI hacks.
+ * Wraps [WebViewAssetLoader.AssetsPathHandler] to guarantee strict MIME types for ES Modules
+ * (`application/javascript` for `.js`/`.mjs`) and CORS headers across all Android WebView builds.
+ */
+internal class MimeFixingAssetsPathHandler(
+    private val delegate: WebViewAssetLoader.PathHandler
+) : WebViewAssetLoader.PathHandler {
+
+    override fun handle(path: String): WebResourceResponse? {
+        val original = delegate.handle(path) ?: return null
+        val fixedMime = guessAssetMimeType(path) ?: original.mimeType
+        val headers = LinkedHashMap<String, String>().apply {
+            original.responseHeaders?.let { putAll(it) }
+            put("Access-Control-Allow-Origin", "*")
+        }
+        return WebResourceResponse(
+            fixedMime,
+            original.encoding ?: "UTF-8",
+            original.statusCode.takeIf { it in 100..599 } ?: 200,
+            original.reasonPhrase ?: "OK",
+            headers,
+            original.data
+        )
+    }
+
+    companion object {
+        internal fun guessAssetMimeType(path: String): String? {
+            val lower = path.substringBefore('?').lowercase()
+            return when {
+                lower.endsWith(".js") || lower.endsWith(".mjs") -> "application/javascript"
+                lower.endsWith(".html") || lower.endsWith(".htm") -> "text/html"
+                lower.endsWith(".xhtml") -> "application/xhtml+xml"
+                lower.endsWith(".css") -> "text/css"
+                lower.endsWith(".json") -> "application/json"
+                lower.endsWith(".svg") -> "image/svg+xml"
+                lower.endsWith(".xml") || lower.endsWith(".opf") || lower.endsWith(".ncx") || lower.endsWith(".smil") ->
+                    "application/xml"
+                lower.endsWith(".png") -> "image/png"
+                lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+                lower.endsWith(".webp") -> "image/webp"
+                lower.endsWith(".gif") -> "image/gif"
+                lower.endsWith(".woff2") -> "font/woff2"
+                lower.endsWith(".woff") -> "font/woff"
+                lower.endsWith(".ttf") -> "font/ttf"
+                lower.endsWith(".otf") -> "font/otf"
+                else -> null
+            }
+        }
+    }
+}
+
+/**
+ * [WebViewAssetLoader.PathHandler] that serves a local EPUB / ReadAloud archive to `foliate-js`
+ * over `https://appassets.androidplatform.net/book/` with ZERO full-file memory allocation:
+ *
+ * - `manifest.json` -> returns a lightweight JSON index of `{ "entries": { "<path>": <size> } }`
+ * - `entry/<path>` -> streams ONLY the requested entry directly out of the `.epub` ZIP
+ * - `book.epub` -> streams the full archive (legacy fallback)
  */
 class BookFilePathHandler(
     private val bookFileProvider: () -> File?
 ) : WebViewAssetLoader.PathHandler {
 
+    private val json = Json { encodeDefaults = true }
+
     override fun handle(path: String): WebResourceResponse? {
         val file = bookFileProvider() ?: return null
         if (!file.exists() || !file.canRead()) return null
+        val cleanPath = path.trimStart('/').substringBefore('?')
+
+        return when {
+            cleanPath == "manifest.json" -> serveEntryManifest(file)
+            cleanPath.startsWith("entry/") -> serveZipEntry(file, cleanPath.removePrefix("entry/"))
+            else -> serveWholeFile(file)
+        }
+    }
+
+    private fun serveEntryManifest(file: File): WebResourceResponse? {
+        return try {
+            val entries = LinkedHashMap<String, Long>()
+            ZipFile(file).use { zip ->
+                val enum = zip.entries()
+                while (enum.hasMoreElements()) {
+                    val e = enum.nextElement()
+                    if (!e.isDirectory) {
+                        entries[e.name] = e.size.coerceAtLeast(0L)
+                    }
+                }
+            }
+            val payload = json.encodeToString(mapOf("entries" to entries))
+            val bytes = payload.toByteArray(Charsets.UTF_8)
+            WebResourceResponse(
+                "application/json",
+                "UTF-8",
+                200,
+                "OK",
+                mapOf(
+                    "Access-Control-Allow-Origin" to "*",
+                    "Content-Length" to bytes.size.toString(),
+                    "Cache-Control" to "no-store"
+                ),
+                ByteArrayInputStream(bytes)
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to read EPUB ZIP manifest: ${file.absolutePath}", e)
+            null
+        }
+    }
+
+    private fun serveZipEntry(file: File, encodedEntryPath: String): WebResourceResponse? {
+        val decodedPath = runCatching {
+            URLDecoder.decode(encodedEntryPath, "UTF-8")
+        }.getOrDefault(encodedEntryPath).trimStart('/')
+
+        return try {
+            val zip = ZipFile(file)
+            val entry = zip.getEntry(decodedPath)
+                ?: zip.getEntry(encodedEntryPath.trimStart('/'))
+                ?: run {
+                    zip.close()
+                    return WebResourceResponse(
+                        "text/plain",
+                        "UTF-8",
+                        404,
+                        "Not Found",
+                        mapOf("Access-Control-Allow-Origin" to "*"),
+                        ByteArrayInputStream(ByteArray(0))
+                    )
+                }
+
+            val rawStream = zip.getInputStream(entry)
+            val closingStream: InputStream = object : FilterInputStream(rawStream) {
+                override fun close() {
+                    try {
+                        super.close()
+                    } finally {
+                        runCatching { zip.close() }
+                    }
+                }
+            }
+            val mime = MimeFixingAssetsPathHandler.guessAssetMimeType(entry.name)
+                ?: "application/octet-stream"
+            val headers = buildMap {
+                put("Access-Control-Allow-Origin", "*")
+                if (entry.size >= 0L) put("Content-Length", entry.size.toString())
+            }
+            WebResourceResponse(
+                mime,
+                if (mime.startsWith("text/") || mime.contains("xml") || mime.contains("json")) "UTF-8" else null,
+                200,
+                "OK",
+                headers,
+                closingStream
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to serve EPUB entry '$decodedPath'", e)
+            null
+        }
+    }
+
+    private fun serveWholeFile(file: File): WebResourceResponse? {
         return try {
             val stream = FileInputStream(file)
             val headers = mapOf(
@@ -64,6 +220,7 @@ class BookFilePathHandler(
 
     companion object {
         private const val TAG = "BookFilePathHandler"
+        const val BOOK_MANIFEST_URL = "https://appassets.androidplatform.net/book/manifest.json"
         const val BOOK_ASSET_URL = "https://appassets.androidplatform.net/book/book.epub"
         const val READER_INDEX_URL = "https://appassets.androidplatform.net/assets/reader/index.html"
     }
@@ -102,7 +259,7 @@ class FoliateReaderController {
         queued.forEach { evaluateJs(it) }
     }
 
-    fun openBook(bookUrl: String = BookFilePathHandler.BOOK_ASSET_URL, initialTarget: String? = null) {
+    fun openBook(bookUrl: String = BookFilePathHandler.BOOK_MANIFEST_URL, initialTarget: String? = null) {
         val urlArg = json.encodeToString(bookUrl)
         val targetArg = if (initialTarget.isNullOrBlank()) "null" else json.encodeToString(initialTarget)
         dispatch("window.PagePortalReader && window.PagePortalReader.openBook($urlArg, $targetArg);")
@@ -167,8 +324,8 @@ class FoliateReaderController {
 }
 
 /**
- * Embedded `foliate-js` WebView composable backed by [WebViewAssetLoader] with live foldable
- * hinge-aware layout synchronization (`BookPosture`, `FlatUnfolded`, `TabletopPosture`).
+ * Embedded `foliate-js` WebView composable backed by [WebViewAssetLoader] with on-demand ZIP entry
+ * streaming (preventing OOM white screens on huge ReadAlouds) and live foldable hinge-aware layout.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -202,12 +359,10 @@ fun FoliateReaderWebView(
     val onTextSelectedRef = rememberUpdatedState(onTextSelected)
     val onErrorRef = rememberUpdatedState(onError)
 
-    // Reactively update typography & theme whenever preferences change
     LaunchedEffect(styleConfig) {
         controller.applyStyle(styleConfig)
     }
 
-    // Reactively update 2-page spread & hinge gutter on fold/unfold without reloading the EPUB
     val layoutMetrics = remember(foldableState, density, styleConfig.flow) {
         deriveFoliateLayout(
             foldableState = foldableState,
@@ -227,7 +382,7 @@ fun FoliateReaderWebView(
                     controller.markEngineReady()
                     controller.applyStyle(styleConfigRef.value)
                     controller.openBook(
-                        bookUrl = BookFilePathHandler.BOOK_ASSET_URL,
+                        bookUrl = BookFilePathHandler.BOOK_MANIFEST_URL,
                         initialTarget = initialTargetRef.value
                     )
                 }
@@ -295,7 +450,10 @@ fun FoliateReaderWebView(
         modifier = modifier,
         factory = { context ->
             val assetLoader = WebViewAssetLoader.Builder()
-                .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+                .addPathHandler(
+                    "/assets/",
+                    MimeFixingAssetsPathHandler(WebViewAssetLoader.AssetsPathHandler(context))
+                )
                 .addPathHandler("/book/", BookFilePathHandler { bookFileRef.value })
                 .build()
 
@@ -337,6 +495,17 @@ fun FoliateReaderWebView(
                         view: WebView,
                         request: WebResourceRequest
                     ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
+
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        error: WebResourceError?
+                    ) {
+                        if (request?.isForMainFrame == true) {
+                            val desc = error?.description?.toString() ?: "Failed to load reader engine"
+                            mainHandler.post { onErrorRef.value(desc) }
+                        }
+                    }
                 }
 
                 controller.attach(this)

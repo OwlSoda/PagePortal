@@ -55,7 +55,8 @@ class AudiobookPlayerViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val preferencesRepository: com.owlsoda.pageportal.data.preferences.PreferencesRepository,
     private val downloadRepository: DownloadRepository,
-    private val syncRepository: SyncRepository
+    private val syncRepository: SyncRepository,
+    private val audioSourceResolver: com.owlsoda.pageportal.player.AudioSourceResolver
 ) : ViewModel() {
     
     private val _state = MutableStateFlow(AudiobookPlayerState())
@@ -177,44 +178,23 @@ class AudiobookPlayerViewModel @Inject constructor(
                     isLoading = false
                 )
                 
-                // Build media item with canonical book mediaId & Android Auto ContentProvider artwork URI
-                val mediaMetadata = MediaMetadata.Builder()
-                    .setTitle(book.title)
-                    .setArtist(com.owlsoda.pageportal.player.AndroidAutoMediaTree.formatAuthors(book.authors))
-                    .setArtworkUri(com.owlsoda.pageportal.player.AutoArtworkProvider.uriForBook(book.id))
-                    .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
-                    .build()
-                
-                // Determine Media URI (Local vs Remote)
-                val mediaUri = if (book.isAudiobookDownloaded && !book.localFilePath.isNullOrBlank()) {
-                    android.net.Uri.fromFile(java.io.File(book.localFilePath))
-                } else {
-                    val service = serviceManager.getService(book.serverId)
-                    val streamUrl = if (service != null) {
-                        try {
-                            val details = service.getBookDetails(book.serviceBookId)
-                            details.files.firstOrNull { it.mimeType.startsWith("audio") }?.downloadUrl
-                        } catch (e: Exception) {
-                            null
-                        }
-                    } else null
-                    
-                    if (streamUrl.isNullOrBlank()) {
-                        _state.value = _state.value.copy(
-                            isLoading = false,
-                            error = "No audio available for streaming or offline"
-                        )
-                        return@launch
-                    }
-                    android.net.Uri.parse(streamUrl)
+                val playlist = audioSourceResolver.resolvePlaylist(
+                    book = book,
+                    resumeGlobalPositionMs = currentPos
+                )
+
+                if (playlist == null || playlist.mediaItems.isEmpty()) {
+                    _state.value = _state.value.copy(
+                        isLoading = false,
+                        error = "No playable audio source found for this book."
+                    )
+                    return@launch
                 }
-                
-                val mediaItem = MediaItem.Builder()
-                    .setMediaId(com.owlsoda.pageportal.player.AndroidAutoMediaTree.mediaIdForBook(book.id))
-                    .setUri(mediaUri)
-                    .setMediaMetadata(mediaMetadata)
-                    .build()
-                
+
+                if (playlist.totalDurationMs > 0L) {
+                    _state.value = _state.value.copy(duration = playlist.totalDurationMs)
+                }
+
                 // Wait for player to be ready with timeout
                 val playerReady = withTimeoutOrNull(5000) {
                     while (player == null) {
@@ -233,12 +213,14 @@ class AudiobookPlayerViewModel @Inject constructor(
                 
                 withContext(Dispatchers.Main) {
                     player?.apply {
-                        // Store the position to be applied on STATE_READY.
-                        // Calling seekTo() before STATE_READY is silently ignored by Media3.
-                        if (currentPos > 0) {
-                            pendingSeekPosition = currentPos
+                        if (playlist.startTrackPositionMs > 0L) {
+                            pendingSeekPosition = playlist.startTrackPositionMs
                         }
-                        setMediaItem(mediaItem)
+                        setMediaItems(
+                            playlist.mediaItems,
+                            playlist.startTrackIndex,
+                            playlist.startTrackPositionMs
+                        )
                         prepare()
                         if (autoPlay) {
                             play()
