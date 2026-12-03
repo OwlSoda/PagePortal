@@ -24,3 +24,6 @@
 ## 2024-11-01 - Screen Reader Accessibility Labels
 **Learning:** Visual-only indicators (like cover images or generic action icons) are inaccessible to blind or low-vision users. Providing meaningful `contentDescription` attributes is essential for screen reader users to navigate the app effectively.
 **Action:** Always provide descriptive `contentDescription` values for interactive elements and decorative images that convey information. Avoid `null` descriptions unless the image is purely decorative and has no semantic meaning.
+## 2024-11-06 - Search Input Keyboard Optimization
+**Learning:** By default, search bars in Compose often show a generic "Return" or "Enter" key on the software keyboard, which doesn't dismiss the keyboard upon clicking, creating a frustrating experience where the keyboard obscures search results.
+**Action:** Always set `keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)` and `keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() })` on search `TextField` components to provide a semantically correct "Search" key that properly dismisses the keyboard when activated.
