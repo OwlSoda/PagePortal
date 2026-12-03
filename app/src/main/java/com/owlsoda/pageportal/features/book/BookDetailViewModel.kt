@@ -78,7 +78,7 @@ class BookDetailViewModel @Inject constructor(
                          return@launch
                     }
                     
-                    linkedBooks = unified.books
+                    linkedBooks = unified.books.map { libraryRepository.reconcileBookDownloadsOnDisk(it) }
                     
                     // Synthesize display book
                     val base = linkedBooks.first()
@@ -94,6 +94,9 @@ class BookDetailViewModel @Inject constructor(
                         hasEbook = linkedBooks.any { it.hasEbook },
                         hasAudiobook = linkedBooks.any { it.hasAudiobook },
                         hasReadAloud = linkedBooks.any { it.hasReadAloud },
+                        isEbookDownloaded = linkedBooks.any { it.isEbookDownloaded },
+                        isAudiobookDownloaded = linkedBooks.any { it.isAudiobookDownloaded },
+                        isReadAloudDownloaded = linkedBooks.any { it.isReadAloudDownloaded },
                         duration = linkedBooks.mapNotNull { it.duration }.maxOrNull() ?: base.duration
                     )
                     
@@ -122,12 +125,13 @@ class BookDetailViewModel @Inject constructor(
                 } else {
                     // Legacy/Direct Book ID
                     val idLong = bookId.toLongOrNull()
-                    val book = if (idLong != null) bookDao.getBookById(idLong) else null
+                    val rawBook = if (idLong != null) bookDao.getBookById(idLong) else null
                     
-                    if (book == null) {
+                    if (rawBook == null) {
                         _state.value = _state.value.copy(isLoading = false, error = "Book not found")
                         return@launch
                     }
+                    val book = libraryRepository.reconcileBookDownloadsOnDisk(rawBook)
                     
                     linkedBooks = listOf(book)
                     

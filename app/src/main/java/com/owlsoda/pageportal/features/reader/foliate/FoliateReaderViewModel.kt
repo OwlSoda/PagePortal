@@ -22,6 +22,7 @@ import com.owlsoda.pageportal.features.reader.ReaderTheme
 import com.owlsoda.pageportal.reader.epub.SmilSpan
 import com.owlsoda.pageportal.reader.epub.SmilTimelineIndex
 import com.owlsoda.pageportal.util.DownloadUtils
+import com.owlsoda.pageportal.util.LogManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +54,8 @@ sealed interface FoliateReaderEffect {
 
 data class FoliateReaderUiState(
     val isLoading: Boolean = true,
+    val isEngineRendered: Boolean = false,
+    val reloadNonce: Int = 0,
     val error: String? = null,
     val bookId: Long? = null,
     val bookTitle: String = "",
@@ -244,6 +247,7 @@ class FoliateReaderViewModel @Inject constructor(
                 resolveBookFile(book, preferReadAloud)
             }
             if (resolvedFile == null || !resolvedFile.exists()) {
+                LogManager.log("FoliateReader", "loadBook($bookId): file not found (preferReadAloud=$preferReadAloud)")
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -252,6 +256,10 @@ class FoliateReaderViewModel @Inject constructor(
                 }
                 return@launch
             }
+            LogManager.log(
+                "FoliateReader",
+                "loadBook($bookId): opening ${resolvedFile.name} (${resolvedFile.length()} bytes, preferReadAloud=$preferReadAloud)"
+            )
 
             // Parse SMIL Media Overlays directly from ZIP if present (zero extraction!)
             val parsedSmil = withContext(Dispatchers.IO) {
@@ -259,6 +267,7 @@ class FoliateReaderViewModel @Inject constructor(
             }
             smilIndex = parsedSmil?.takeUnless { it.isEmpty }
             val hasReadAloud = smilIndex != null
+            LogManager.log("FoliateReader", "loadBook($bookId): SMIL readAloud=$hasReadAloud (spans=${smilIndex?.allSpans?.size ?: 0})")
 
             // Load existing saved progress to construct initial foliate-js target
             val existingProgress = withContext(Dispatchers.IO) { progressDao.getProgressByBookId(bookId) }
@@ -272,6 +281,7 @@ class FoliateReaderViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     isLoading = false,
+                    isEngineRendered = false,
                     bookId = bookId,
                     bookTitle = book.title,
                     bookAuthor = cleanAuthors,
@@ -322,8 +332,10 @@ class FoliateReaderViewModel @Inject constructor(
     }
 
     fun onBookReady(event: FoliateBookReadyEvent) {
+        LogManager.log("FoliateReader", "onBookReady: title=${event.title}, sections=${event.sectionCount}")
         _uiState.update {
             it.copy(
+                isEngineRendered = true,
                 bookTitle = event.title.ifBlank { it.bookTitle },
                 toc = event.toc,
                 totalSections = event.sectionCount.coerceAtLeast(1)
@@ -337,6 +349,7 @@ class FoliateReaderViewModel @Inject constructor(
 
         _uiState.update { state ->
             state.copy(
+                isEngineRendered = true,
                 currentHref = event.href.ifBlank { state.currentHref },
                 currentCfi = event.cfi.ifBlank { state.currentCfi },
                 currentChapterTitle = event.chapterTitle.ifBlank { state.currentChapterTitle },
@@ -543,7 +556,19 @@ class FoliateReaderViewModel @Inject constructor(
 
     fun onWebViewError(message: String) {
         Log.e(TAG, "foliate-js error: $message")
+        LogManager.log("FoliateReader", "Reader error: $message")
         _uiState.update { it.copy(error = "Reader engine error: $message") }
+    }
+
+    fun retryEngineLoad() {
+        LogManager.log("FoliateReader", "Retrying reader engine load...")
+        _uiState.update {
+            it.copy(
+                error = null,
+                isEngineRendered = false,
+                reloadNonce = it.reloadNonce + 1
+            )
+        }
     }
 
     fun onLeaveReader() {

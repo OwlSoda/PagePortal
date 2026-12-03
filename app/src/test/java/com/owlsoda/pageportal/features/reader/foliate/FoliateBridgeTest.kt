@@ -128,6 +128,29 @@ class FoliateBridgeTest {
         assertEquals("application/javascript", MimeFixingAssetsPathHandler.guessAssetMimeType("reader/foliate-js/view.js"))
         assertEquals("text/css", MimeFixingAssetsPathHandler.guessAssetMimeType("reader/style.css"))
 
+        // 5. Missing asset stream from AssetsPathHandler converts cleanly to HTTP 404 (never 200 with null data)
+        val mimeFixer = MimeFixingAssetsPathHandler(
+            object : androidx.webkit.WebViewAssetLoader.PathHandler {
+                override fun handle(path: String): android.webkit.WebResourceResponse {
+                    return android.webkit.WebResourceResponse(null, null, null)
+                }
+            }
+        )
+        val missingAssetResp = mimeFixer.handle("reader/nonexistent.js")
+        assertNotNull(missingAssetResp)
+        assertEquals(404, missingAssetResp!!.statusCode)
+
+        // 6. FoliateJsBridge must remain a top-level public class with @JavascriptInterface callbacks
+        assertTrue(java.lang.reflect.Modifier.isPublic(FoliateJsBridge::class.java.modifiers))
+        val jsMethods = FoliateJsBridge::class.java.declaredMethods
+            .filter { it.isAnnotationPresent(android.webkit.JavascriptInterface::class.java) }
+            .map { it.name }
+            .toSet()
+        assertTrue(jsMethods.contains("onEngineReady"))
+        assertTrue(jsMethods.contains("onBookReady"))
+        assertTrue(jsMethods.contains("onRelocate"))
+        assertTrue(jsMethods.contains("onError"))
+
         val missingHandler = BookFilePathHandler { null }
         assertNull(missingHandler.handle("manifest.json"))
     }

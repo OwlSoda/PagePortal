@@ -57,8 +57,39 @@ class StorytellerDeviceAuthManagerTest {
         val approved = outcome as StorytellerDeviceAuthManager.PollOutcome.Approved
         assertEquals("session-jwt-xyz", approved.accessToken)
         assertEquals("owl", approved.user.displayUsername)
-        // Interval should bump from 2s to 7s after slow_down
-        assertEquals(listOf(2_000L, 2_000L, 7_000L), delays)
+        // Interval should include the 600ms safety buffer and bump from 2s to 7s after slow_down
+        assertEquals(listOf(2_600L, 2_600L, 7_600L), delays)
+    }
+
+    @Test
+    fun `retries transient HTTP 5xx and network failures instead of aborting browser login`() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        server.enqueue(MockResponse().setResponseCode(502).setBody("Bad Gateway"))
+        server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_START))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"access_token":"recovered-token","token_type":"bearer"}"""
+            )
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"id":"u-7","username":"resilient-reader"}"""
+            )
+        )
+
+        val outcome = manager.pollUntilComplete(
+            serverUrl = baseUrl,
+            deviceCode = "dev-code-retry",
+            initialIntervalSeconds = 1,
+            expiresInSeconds = 60,
+            safetyBufferMs = 0L,
+            delayFn = {}
+        )
+
+        assertTrue(outcome is StorytellerDeviceAuthManager.PollOutcome.Approved)
+        val approved = outcome as StorytellerDeviceAuthManager.PollOutcome.Approved
+        assertEquals("recovered-token", approved.accessToken)
+        assertEquals("resilient-reader", approved.user.displayUsername)
     }
 
     @Test

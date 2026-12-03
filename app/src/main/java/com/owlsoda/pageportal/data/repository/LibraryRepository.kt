@@ -1,5 +1,6 @@
 package com.owlsoda.pageportal.data.repository
 
+import android.content.Context
 import com.google.gson.Gson
 import com.owlsoda.pageportal.core.database.dao.BookDao
 import com.owlsoda.pageportal.core.database.entity.BookEntity
@@ -7,16 +8,20 @@ import com.owlsoda.pageportal.core.database.entity.CollectionEntity
 import com.owlsoda.pageportal.core.matching.MatchingEngine
 import com.owlsoda.pageportal.services.ServiceBook
 import com.owlsoda.pageportal.services.ServiceManager
+import com.owlsoda.pageportal.util.DownloadUtils
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.owlsoda.pageportal.data.repository.SyncRepository
 import com.owlsoda.pageportal.util.LogManager
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.owlsoda.pageportal.core.database.entity.ServerEntity
+import java.io.File
 
 @Singleton
 class LibraryRepository @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val serviceManager: ServiceManager,
     private val bookDao: BookDao,
     private val collectionDao: com.owlsoda.pageportal.core.database.dao.CollectionDao,
@@ -27,7 +32,20 @@ class LibraryRepository @Inject constructor(
     private fun log(message: String) {
         LogManager.log("LibraryRepository", message)
     }
-    
+
+    /**
+     * Reconciles a book row's per-format download flags against actual files on disk so
+     * previously downloaded books are immediately recognized even after a schema or sync refresh.
+     */
+    suspend fun reconcileBookDownloadsOnDisk(book: BookEntity): BookEntity {
+        val filesDir = appContext.filesDir
+        val reconciled = reconcileEntityWithDisk(book, filesDir)
+        if (reconciled != book) {
+            bookDao.updateBook(reconciled)
+        }
+        return reconciled
+    }
+
     suspend fun syncLibrary(): Result<Unit> {
         log("syncLibrary() started")
         return try {
@@ -43,46 +61,22 @@ class LibraryRepository @Inject constructor(
             }
             
             val gson = Gson()
-            val booksToInsert = mutableListOf<BookEntity>()
+            val filesDir = appContext.filesDir
+            val booksToUpsert = mutableListOf<BookEntity>()
             
             for ((server, books) in results) {
                 try {
                     for (searchBook in books) {
-                        // Check if exists to preserve manual links or existing unifiedId
+                        // Check if exists to preserve manual links, unifiedId, and all local download state
                         val existing = bookDao.getBookByServiceId(server.id, searchBook.serviceId)
-                        
-                        val entity = BookEntity(
-                            id = existing?.id ?: 0,
+                        val entity = mergeRemoteBookWithLocal(
                             serverId = server.id,
-                            serviceBookId = searchBook.serviceId,
-                            title = searchBook.title,
-                            authors = gson.toJson(searchBook.authors),
-                            narrators = gson.toJson(searchBook.narrators),
-                            description = searchBook.description,
-                            coverUrl = searchBook.coverUrl,
-                            audiobookCoverUrl = searchBook.audiobookCoverUrl,
-                            series = searchBook.series,
-                            seriesIndex = searchBook.seriesIndex?.toString(),
-                            hasEbook = searchBook.hasEbook,
-                            hasAudiobook = searchBook.hasAudiobook,
-                            hasReadAloud = searchBook.hasReadAloud,
-                            duration = searchBook.duration,
-                            publishedYear = searchBook.publishedYear,
-                            tags = gson.toJson(searchBook.tags),
-                            isbn = searchBook.isbn,
-                            asin = searchBook.asin,
-                            updatedAt = System.currentTimeMillis(),
-                            
-                            // Critical: Preserve linking state
-                            unifiedBookId = existing?.unifiedBookId,
-                            isManuallyLinked = existing?.isManuallyLinked ?: false,
-                            
-                            // Preserve download state
-                            downloadStatus = existing?.downloadStatus ?: "NONE",
-                            localFilePath = existing?.localFilePath,
-                            downloadProgress = existing?.downloadProgress ?: 0f
+                            searchBook = searchBook,
+                            existing = existing,
+                            gson = gson,
+                            filesDir = filesDir
                         )
-                        booksToInsert.add(entity)
+                        booksToUpsert.add(entity)
                     }
                 } catch (e: Exception) {
                     // Skip this server if processing fails
@@ -123,10 +117,10 @@ class LibraryRepository @Inject constructor(
                 }
             }
             
-            // Batch insert (REPLACE strategy will overwrite but we preserved ID and unifiedId)
-            if (booksToInsert.isNotEmpty()) {
-                android.util.Log.d("LibraryRepository", "Inserting ${booksToInsert.size} books into database")
-                bookDao.insertBooks(booksToInsert)
+            // Batch upsert (updates existing rows in-place without triggering ON DELETE CASCADE)
+            if (booksToUpsert.isNotEmpty()) {
+                android.util.Log.d("LibraryRepository", "Upserting ${booksToUpsert.size} books into database")
+                bookDao.upsertBooks(booksToUpsert)
             }
             
             // Run matching
@@ -137,7 +131,7 @@ class LibraryRepository @Inject constructor(
                 android.util.Log.e("LibraryRepository", "Matching failed", e)
             }
             
-            log("Sync successful (${booksToInsert.size} books)")
+            log("Sync successful (${booksToUpsert.size} books)")
             Result.success(Unit)
         } catch (e: Exception) {
             log("Sync failed: ${e.message}")
@@ -270,11 +264,39 @@ class LibraryRepository @Inject constructor(
     suspend fun importBook(server: ServerEntity, searchBook: ServiceBook) {
         withContext(Dispatchers.IO) {
             val existing = bookDao.getBookByServiceId(server.id, searchBook.serviceId)
-            val gson = Gson()
-            
-            val entity = BookEntity(
-                id = existing?.id ?: 0,
+            val entity = mergeRemoteBookWithLocal(
                 serverId = server.id,
+                searchBook = searchBook,
+                existing = existing,
+                gson = Gson(),
+                filesDir = appContext.filesDir
+            )
+
+            if (existing != null) {
+                bookDao.updateBook(entity)
+            } else {
+                bookDao.insertBook(entity)
+            }
+        }
+    }
+
+    companion object {
+        /**
+         * Merges fresh remote metadata with any existing local [BookEntity], strictly preserving
+         * linking state, per-format download flags, local paths, processing metadata, and timestamps,
+         * then reconciles against files already present on disk.
+         */
+        internal fun mergeRemoteBookWithLocal(
+            serverId: Long,
+            searchBook: ServiceBook,
+            existing: BookEntity?,
+            gson: Gson = Gson(),
+            filesDir: File? = null
+        ): BookEntity {
+            val now = System.currentTimeMillis()
+            val merged = BookEntity(
+                id = existing?.id ?: 0,
+                serverId = serverId,
                 serviceBookId = searchBook.serviceId,
                 title = searchBook.title,
                 authors = gson.toJson(searchBook.authors),
@@ -292,26 +314,77 @@ class LibraryRepository @Inject constructor(
                 tags = gson.toJson(searchBook.tags),
                 isbn = searchBook.isbn,
                 asin = searchBook.asin,
-                updatedAt = System.currentTimeMillis(),
-                
+                addedAt = existing?.addedAt ?: now,
+                updatedAt = now,
+                lastSyncAt = now,
+
                 // Critical: Preserve linking state
                 unifiedBookId = existing?.unifiedBookId,
                 isManuallyLinked = existing?.isManuallyLinked ?: false,
-                
+
+                // Critical: Preserve per-format download flags & cached URLs
+                isAudiobookDownloaded = existing?.isAudiobookDownloaded ?: false,
+                isEbookDownloaded = existing?.isEbookDownloaded ?: false,
+                isReadAloudDownloaded = existing?.isReadAloudDownloaded ?: false,
+                audiobookUrl = existing?.audiobookUrl,
+                ebookUrl = existing?.ebookUrl,
+                syncedUrl = existing?.syncedUrl,
+
+                // Preserve processing status
+                processingStatus = existing?.processingStatus,
+                processingStage = existing?.processingStage,
+                processingProgress = existing?.processingProgress,
+
                 // Preserve download state
                 downloadStatus = existing?.downloadStatus ?: "NONE",
+                downloadError = existing?.downloadError,
                 localFilePath = existing?.localFilePath,
                 downloadProgress = existing?.downloadProgress ?: 0f
             )
+            return if (filesDir != null) reconcileEntityWithDisk(merged, filesDir) else merged
+        }
 
-            if (existing != null) {
-                bookDao.updateBook(entity)
-            } else {
-                bookDao.insertBook(entity)
+        /**
+         * Ensures a [BookEntity]'s per-format download flags stay accurate against files already
+         * stored in [filesDir] (recovering any books whose DB flag was cleared while files stayed on disk).
+         */
+        internal fun reconcileEntityWithDisk(book: BookEntity, filesDir: File): BookEntity {
+            val audioOnDisk = DownloadUtils.isAudiobookDownloaded(filesDir, book)
+            val ebookOnDisk = DownloadUtils.isEbookDownloaded(filesDir, book)
+            val readAloudOnDisk = DownloadUtils.isReadAloudDownloaded(filesDir, book)
+
+            val isAudio = book.isAudiobookDownloaded || audioOnDisk
+            val isEbook = book.isEbookDownloaded || ebookOnDisk
+            val isReadAloud = book.isReadAloudDownloaded || readAloudOnDisk
+            val anyDownloaded = isAudio || isEbook || isReadAloud
+
+            val existingPathValid = book.localFilePath?.let { File(it).exists() } == true
+            val resolvedPath = when {
+                existingPathValid -> book.localFilePath
+                readAloudOnDisk -> DownloadUtils.getFilePath(filesDir, book, DownloadUtils.DownloadFormat.READALOUD).absolutePath
+                ebookOnDisk -> DownloadUtils.getFilePath(filesDir, book, DownloadUtils.DownloadFormat.EBOOK).absolutePath
+                audioOnDisk -> DownloadUtils.getFilePath(filesDir, book, DownloadUtils.DownloadFormat.AUDIO).absolutePath
+                else -> book.localFilePath
             }
-            
-            // Trigger background linking to see if it matches other existing books (To be re-implemented)
-            // com.owlsoda.pageportal.data.manager.LinkManager(bookDao).autoLinkAllBooks()
+            val resolvedStatus = if (anyDownloaded && book.downloadStatus == "NONE") {
+                "COMPLETED"
+            } else {
+                book.downloadStatus
+            }
+            val resolvedProgress = if (resolvedStatus == "COMPLETED" && book.downloadProgress <= 0f) {
+                1f
+            } else {
+                book.downloadProgress
+            }
+
+            return book.copy(
+                isAudiobookDownloaded = isAudio,
+                isEbookDownloaded = isEbook,
+                isReadAloudDownloaded = isReadAloud,
+                localFilePath = resolvedPath,
+                downloadStatus = resolvedStatus,
+                downloadProgress = resolvedProgress
+            )
         }
     }
 }

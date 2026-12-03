@@ -1,5 +1,6 @@
 package com.owlsoda.pageportal.features.auth
 
+import android.content.Intent
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.animation.AnimatedVisibility
@@ -12,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Visibility
@@ -34,6 +36,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.owlsoda.pageportal.MainActivity
 import com.owlsoda.pageportal.ui.theme.PagePortalPurple
 import com.owlsoda.pageportal.ui.theme.PagePortalTextSecondary
 
@@ -47,9 +53,32 @@ fun LoginScreen(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // When the user switches back from Chrome Custom Tab / external browser, immediately check approval
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.checkDeviceAuthNow()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     LaunchedEffect(uiState.isLoggedIn) {
         if (uiState.isLoggedIn) {
+            if (uiState.loggedInViaBrowser) {
+                // Dismiss the Chrome Custom Tab sitting on top of MainActivity and return to foreground
+                runCatching {
+                    val bringToFront = Intent(context, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    }
+                    context.startActivity(bringToFront)
+                }
+            }
             try {
                 onLoginSuccess()
             } catch (e: Exception) {
@@ -65,7 +94,7 @@ fun LoginScreen(
             customTabsIntent.launchUrl(context, Uri.parse(url))
         } catch (_: Exception) {
             try {
-                val browserIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
+                val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
                 context.startActivity(browserIntent)
             } catch (e: Exception) {
                 viewModel.updateError("Unable to open browser ($url): ${e.message}")
@@ -219,11 +248,31 @@ fun LoginScreen(
                                             strokeWidth = 2.dp
                                         )
                                         Text(
-                                            text = "Waiting for browser approval...",
+                                            text = uiState.deviceAuthStatusText,
                                             style = MaterialTheme.typography.bodySmall
                                         )
                                     }
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "After approving in your browser, PagePortal will sign in automatically — or return here and tap below.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Button(
+                                        onClick = { viewModel.checkDeviceAuthNow() },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(
+                                            Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("I've Approved — Check Now")
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically

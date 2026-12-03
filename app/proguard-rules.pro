@@ -102,6 +102,8 @@
 }
 
 # WebView @JavascriptInterface bridge for foliate-js
+-keep class com.owlsoda.pageportal.features.reader.foliate.FoliateJsBridge { *; }
+-keep class com.owlsoda.pageportal.features.reader.foliate.EpubManifestResponse { *; }
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }

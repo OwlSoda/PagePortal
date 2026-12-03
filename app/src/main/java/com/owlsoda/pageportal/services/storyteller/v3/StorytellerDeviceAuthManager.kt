@@ -1,6 +1,13 @@
 package com.owlsoda.pageportal.services.storyteller.v3
 
+import com.owlsoda.pageportal.util.LogManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import java.net.URI
@@ -32,6 +39,10 @@ class StorytellerDeviceAuthManager @Inject constructor(
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    private fun log(message: String) {
+        LogManager.log("DeviceAuth", message)
+    }
+
     /**
      * Initiates a device authorization session on the target Storyteller server.
      *
@@ -42,6 +53,7 @@ class StorytellerDeviceAuthManager @Inject constructor(
     suspend fun start(serverUrl: String): Result<DeviceAuthStartResponse> {
         return try {
             val cleanOrigin = extractOrigin(serverUrl)
+            log("Starting device auth against $serverUrl (Origin=$cleanOrigin)")
             val originClient = baseOkHttpClient.newBuilder()
                 .addInterceptor { chain ->
                     val req = chain.request().newBuilder()
@@ -63,63 +75,144 @@ class StorytellerDeviceAuthManager @Inject constructor(
                 },
                 qrSvgUrl = raw.qrSvgUrl?.let { normalizeVerificationUrl(it, serverUrl) }
             )
+            log(
+                "Device auth started: code=${normalized.userCode}, interval=${normalized.interval}s, " +
+                    "expiresIn=${normalized.expiresIn}s, url=${normalized.verificationUriComplete ?: normalized.verificationUri}"
+            )
             Result.success(normalized)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            log("Device auth start failed: ${e.message}")
             Result.failure(e)
         }
     }
 
     /**
      * Polls `POST /api/v2/device/token` until approved, denied, expired, or cancelled.
-     * Respects RFC 8628 `interval` and `slow_down` backoff directives.
+     * Respects RFC 8628 `interval` and `slow_down` backoff directives, retries transient
+     * network errors that happen while Chrome Custom Tabs are in the foreground, and optionally
+     * wakes early on [nudgeFlow] (e.g., when returning from the browser).
      */
     suspend fun pollUntilComplete(
         serverUrl: String,
         deviceCode: String,
         initialIntervalSeconds: Int = 5,
         expiresInSeconds: Int = 600,
+        safetyBufferMs: Long = DEFAULT_POLL_BUFFER_MS,
+        nudgeFlow: Flow<Unit>? = null,
         delayFn: suspend (Long) -> Unit = { delay(it) }
     ): PollOutcome {
         val api = clientFactory.forBaseUrl(serverUrl)
         var intervalSec = initialIntervalSeconds.coerceAtLeast(1)
         val deadlineMs = System.currentTimeMillis() + (expiresInSeconds * 1000L)
+        var lastPollAtMs = 0L
 
         while (System.currentTimeMillis() < deadlineMs) {
-            delayFn(intervalSec * 1000L)
+            val waitMs = (intervalSec * 1000L) + safetyBufferMs.coerceAtLeast(0L)
+            if (nudgeFlow != null) {
+                waitOrNudge(
+                    waitMs = waitMs,
+                    lastPollAtMs = lastPollAtMs,
+                    minGapMs = waitMs,
+                    nudgeFlow = nudgeFlow,
+                    delayFn = delayFn
+                )
+            } else {
+                delayFn(waitMs)
+            }
 
+            if (System.currentTimeMillis() >= deadlineMs) break
+
+            lastPollAtMs = System.currentTimeMillis()
             val response = try {
                 api.pollDeviceToken(DeviceAuthTokenRequest(deviceCode))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                return PollOutcome.Failed(e.message ?: "Network error while checking approval")
+                // Backgrounded apps on Android frequently see transient socket resets while
+                // Chrome Custom Tabs are in the foreground. Keep polling until expiry instead of aborting.
+                log("Transient poll error (will retry): ${e.javaClass.simpleName}: ${e.message}")
+                continue
             }
 
             if (response.isSuccessful) {
                 val tokenBody = response.body()
                     ?: return PollOutcome.Failed("Server returned an empty token response")
+                log("Device auth approved! Fetching user profile...")
                 val user = fetchUserWithToken(serverUrl, tokenBody.accessToken)
                     ?: V3UserProfile(id = "", username = "reader")
+                log("Device auth complete for user=${user.displayUsername}")
                 return PollOutcome.Approved(
                     accessToken = tokenBody.accessToken,
                     user = user
                 )
             }
 
-            val errorCode = parseErrorCode(response.errorBody()?.string())
-            when (errorCode) {
-                "authorization_pending" -> continue
-                "slow_down" -> {
+            val rawError = response.errorBody()?.string()
+            val errorCode = parseErrorCode(rawError)
+            when {
+                errorCode == "authorization_pending" -> continue
+                errorCode == "slow_down" -> {
                     intervalSec += 5
+                    log("Server requested slow_down; backing off to ${intervalSec}s")
                     continue
                 }
-                "access_denied" -> return PollOutcome.Denied
-                "expired_token", "invalid_grant" -> return PollOutcome.Expired
-                else -> return PollOutcome.Failed(
-                    errorCode ?: "Device sign-in failed (HTTP ${response.code()})"
-                )
+                errorCode == "access_denied" -> {
+                    log("Device auth denied by user")
+                    return PollOutcome.Denied
+                }
+                errorCode == "expired_token" || errorCode == "invalid_grant" -> {
+                    log("Device auth code expired ($errorCode)")
+                    return PollOutcome.Expired
+                }
+                response.code() in 500..599 -> {
+                    log("Server transient HTTP ${response.code()} during poll; will retry")
+                    continue
+                }
+                else -> {
+                    val detail = errorCode ?: "Device sign-in failed (HTTP ${response.code()})"
+                    log("Device auth poll failed: $detail (body=${rawError?.take(120)})")
+                    return PollOutcome.Failed(detail)
+                }
             }
         }
 
+        log("Device auth timed out after ${expiresInSeconds}s")
         return PollOutcome.Expired
+    }
+
+    private suspend fun waitOrNudge(
+        waitMs: Long,
+        lastPollAtMs: Long,
+        minGapMs: Long,
+        nudgeFlow: Flow<Unit>,
+        delayFn: suspend (Long) -> Unit
+    ) {
+        val nudged = coroutineScope {
+            val timerJob = async {
+                delayFn(waitMs)
+                false
+            }
+            val nudgeJob = async {
+                nudgeFlow.first()
+                true
+            }
+            val result = select<Boolean> {
+                timerJob.onAwait { it }
+                nudgeJob.onAwait { it }
+            }
+            timerJob.cancel()
+            nudgeJob.cancel()
+            result
+        }
+        if (nudged && lastPollAtMs > 0L) {
+            val elapsed = System.currentTimeMillis() - lastPollAtMs
+            val remaining = minGapMs - elapsed
+            if (remaining > 0L) {
+                delayFn(remaining)
+            }
+        }
     }
 
     /**
@@ -146,7 +239,8 @@ class StorytellerDeviceAuthManager @Inject constructor(
                 }
                 .build()
             clientFactory.forBaseUrl(serverUrl, authedClient).getCurrentUser()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            log("fetchUserWithToken fallback: ${e.message}")
             null
         }
     }
@@ -161,6 +255,8 @@ class StorytellerDeviceAuthManager @Inject constructor(
     }
 
     companion object {
+        internal const val DEFAULT_POLL_BUFFER_MS = 600L
+
         private val INTERNAL_BIND_HOSTS = setOf(
             "",
             "0.0.0.0",
