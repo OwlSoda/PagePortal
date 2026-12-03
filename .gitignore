@@ -36,6 +36,7 @@ obj/
 # Signing files  
 *.jks
 *.keystore
+!app/alpha-test.keystore
 
 # Generated files
 bin/

@@ -36,6 +36,8 @@ android {
 
     val releaseKeystoreFile = file("../portal-release.jks")
     val hasReleaseKeystore = releaseKeystoreFile.exists()
+    val alphaKeystoreFile = file("alpha-test.keystore")
+    val hasAlphaKeystore = alphaKeystoreFile.exists()
 
     signingConfigs {
         if (hasReleaseKeystore) {
@@ -46,16 +48,24 @@ android {
                 keyPassword = localProperties.getProperty("signing.keyPassword") ?: ""
             }
         }
+        if (hasAlphaKeystore) {
+            create("alphaTest") {
+                storeFile = alphaKeystoreFile
+                storePassword = "pageportal-alpha-test"
+                keyAlias = "pageportal-alpha"
+                keyPassword = "pageportal-alpha-test"
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            signingConfig = when {
+                hasReleaseKeystore -> signingConfigs.getByName("release")
+                hasAlphaKeystore -> signingConfigs.getByName("alphaTest")
+                else -> signingConfigs.getByName("debug")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
