@@ -1,40 +1,67 @@
 package com.owlsoda.pageportal.features.service
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.*
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import com.owlsoda.pageportal.features.library.LibraryViewModel
-import com.owlsoda.pageportal.features.library.UnifiedBookDisplay
-import com.owlsoda.pageportal.features.library.ViewMode
-import kotlinx.coroutines.launch
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import com.owlsoda.pageportal.features.library.BookCard
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.owlsoda.pageportal.features.library.BookCard
+import com.owlsoda.pageportal.features.library.LibraryViewModel
+import com.owlsoda.pageportal.features.library.UnifiedBookDisplay
+import com.owlsoda.pageportal.navigation.LocalTopBarState
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ServiceScreen(
-    serviceType: String, // "Storyteller", "Audiobookshelf", "Booklore"
+    serviceType: String,
     onBookClick: (String) -> Unit,
     onAuthorClick: (String) -> Unit,
     onSeriesClick: (String) -> Unit,
@@ -42,35 +69,60 @@ fun ServiceScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scope = rememberCoroutineScope()
-    
-    // Sort state
+    val topBarState = LocalTopBarState.current
+
     var currentSort by remember { mutableStateOf("RECENT") }
     var showSortDialog by remember { mutableStateOf(false) }
-    
-    // Filter books for this service
+
+    // Wire title & sort action into the outer Scaffold TopAppBar (avoids duplicate nested TopBars
+    // that previously ate vertical height on foldable displays).
+    LaunchedEffect(serviceType) {
+        topBarState.title = serviceType
+        topBarState.actions = {
+            IconButton(onClick = { showSortDialog = true }) {
+                Icon(Icons.AutoMirrored.Filled.Sort, "Sort")
+            }
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            topBarState.actions = {}
+        }
+    }
+
     val serviceBooks = remember(uiState.books, serviceType, currentSort, uiState.serverTabs) {
         val tabIds = uiState.serverTabs.filter { tab ->
             tab.serviceType?.name?.equals(serviceType, ignoreCase = true) == true
         }.map { it.id }.toSet()
-        
-        val filtered = uiState.books.filter { book -> 
-            book.serverIds.any { it in tabIds } 
+
+        val filtered = uiState.books.filter { book ->
+            book.serverIds.any { it in tabIds }
         }
-        
+
         when (currentSort) {
             "TITLE" -> filtered.sortedBy { it.title.lowercase() }
             "AUTHOR" -> filtered.sortedBy { it.authors.lowercase() }
-            "SERIES" -> filtered.sortedWith(compareBy({ it.series?.lowercase() ?: "\uFFFF" }, { it.seriesIndex?.toDoubleOrNull() ?: Double.MAX_VALUE }))
+            "SERIES" -> filtered.sortedWith(
+                compareBy(
+                    { it.series?.lowercase() ?: "\uFFFF" },
+                    { it.seriesIndex?.toDoubleOrNull() ?: Double.MAX_VALUE }
+                )
+            )
             else -> filtered.sortedByDescending { it.addedAt }
         }
     }
 
     val pagerState = rememberPagerState(pageCount = { 4 })
     val titles = listOf("Recent", "Authors", "Series", "All")
-    val icons = listOf(Icons.Default.Archive, Icons.Default.Person, Icons.Default.Folder, Icons.AutoMirrored.Filled.List)
+    val icons = listOf(
+        Icons.Default.Archive,
+        Icons.Default.Person,
+        Icons.Default.Folder,
+        Icons.AutoMirrored.Filled.List
+    )
 
     val pullRefreshState = rememberPullToRefreshState()
-    
+
     PullToRefreshBox(
         isRefreshing = uiState.isLoading,
         onRefresh = { viewModel.refresh() },
@@ -78,17 +130,6 @@ fun ServiceScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Bar
-            CenterAlignedTopAppBar(
-                title = { Text(serviceType) },
-                actions = {
-                    IconButton(onClick = { showSortDialog = true }) {
-                        Icon(Icons.Default.Sort, "Sort")
-                    }
-                }
-            )
-
-            // Tab Row
             ScrollableTabRow(
                 selectedTabIndex = pagerState.currentPage,
                 edgePadding = 16.dp,
@@ -105,23 +146,26 @@ fun ServiceScreen(
                     Tab(
                         selected = pagerState.currentPage == index,
                         onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                        text = { 
+                        text = {
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.titleSmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Visible
-                            ) 
+                            )
                         },
                         icon = { Icon(icons[index], contentDescription = null, modifier = Modifier.size(20.dp)) }
                     )
                 }
             }
 
-            // Pager
+            // Use weight(1f) + verticalAlignment = Alignment.Top so pages fill the full foldable height
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.fillMaxSize()
+                verticalAlignment = Alignment.Top,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
             ) { page ->
                 when (page) {
                     0 -> RecentPage(serviceBooks, onBookClick)
@@ -132,8 +176,7 @@ fun ServiceScreen(
             }
         }
     }
-    
-    // Sort Dialog
+
     if (showSortDialog) {
         AlertDialog(
             onDismissRequest = { showSortDialog = false },
@@ -182,7 +225,7 @@ fun ServiceScreen(
 @Composable
 fun RecentPage(books: List<UnifiedBookDisplay>, onBookClick: (String) -> Unit) {
     val recent = books.sortedByDescending { it.addedAt }.take(50)
-    
+
     if (recent.isEmpty()) {
         EmptyStateMessage("No books found")
         return
@@ -190,6 +233,7 @@ fun RecentPage(books: List<UnifiedBookDisplay>, onBookClick: (String) -> Unit) {
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(120.dp),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -202,13 +246,14 @@ fun RecentPage(books: List<UnifiedBookDisplay>, onBookClick: (String) -> Unit) {
 
 @Composable
 fun AllBooksPage(books: List<UnifiedBookDisplay>, onBookClick: (String) -> Unit) {
-     if (books.isEmpty()) {
+    if (books.isEmpty()) {
         EmptyStateMessage("No books found")
         return
     }
-    
+
     LazyVerticalGrid(
         columns = GridCells.Adaptive(120.dp),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -222,13 +267,14 @@ fun AllBooksPage(books: List<UnifiedBookDisplay>, onBookClick: (String) -> Unit)
 @Composable
 fun AuthorsPage(books: List<UnifiedBookDisplay>, onAuthorClick: (String) -> Unit) {
     val authors = remember(books) { books.map { it.authors }.distinct().sorted() }
-    
+
     if (authors.isEmpty()) {
         EmptyStateMessage("No authors found")
         return
     }
 
-    androidx.compose.foundation.lazy.LazyColumn(
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp)
     ) {
         items(authors.size) { index ->
@@ -236,9 +282,7 @@ fun AuthorsPage(books: List<UnifiedBookDisplay>, onAuthorClick: (String) -> Unit
             ListItem(
                 headlineContent = { Text(author) },
                 leadingContent = { Icon(Icons.Default.Person, null) },
-                modifier = Modifier.clickable { 
-                    onAuthorClick(author)
-                }
+                modifier = Modifier.clickable { onAuthorClick(author) }
             )
             HorizontalDivider()
         }
@@ -248,13 +292,14 @@ fun AuthorsPage(books: List<UnifiedBookDisplay>, onAuthorClick: (String) -> Unit
 @Composable
 fun SeriesPage(books: List<UnifiedBookDisplay>, onSeriesClick: (String) -> Unit) {
     val seriesList = remember(books) { books.mapNotNull { it.series }.distinct().sorted() }
-    
-     if (seriesList.isEmpty()) {
+
+    if (seriesList.isEmpty()) {
         EmptyStateMessage("No series found")
         return
     }
 
-    androidx.compose.foundation.lazy.LazyColumn(
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp)
     ) {
         items(seriesList.size) { index ->
@@ -262,11 +307,9 @@ fun SeriesPage(books: List<UnifiedBookDisplay>, onSeriesClick: (String) -> Unit)
             ListItem(
                 headlineContent = { Text(series) },
                 leadingContent = { Icon(Icons.Default.Folder, null) },
-                modifier = Modifier.clickable { 
-                   onSeriesClick(series)
-                }
+                modifier = Modifier.clickable { onSeriesClick(series) }
             )
-             HorizontalDivider()
+            HorizontalDivider()
         }
     }
 }

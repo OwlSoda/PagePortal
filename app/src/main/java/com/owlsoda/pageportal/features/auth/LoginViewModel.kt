@@ -101,6 +101,11 @@ class LoginViewModel @Inject constructor(
         _uiState.update { it.copy(browserLaunchUrl = null) }
     }
 
+    fun reopenBrowserAuth() {
+        val url = _uiState.value.deviceVerificationUrl ?: return
+        _uiState.update { it.copy(browserLaunchUrl = url) }
+    }
+
     fun updateError(message: String) {
         _uiState.update { it.copy(error = message, isLoading = false, isPollingDeviceAuth = false) }
     }
@@ -158,7 +163,7 @@ class LoginViewModel @Inject constructor(
                             isLoading = false,
                             isPollingDeviceAuth = true,
                             deviceUserCode = session.userCode,
-                            deviceVerificationUrl = session.verificationUri,
+                            deviceVerificationUrl = openUrl,
                             browserLaunchUrl = openUrl
                         )
                     }

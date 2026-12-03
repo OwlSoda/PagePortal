@@ -637,8 +637,8 @@ fun BookDetailScreen(
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                             )
                             Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = book.description,
+                            com.owlsoda.pageportal.ui.components.HtmlDescriptionText(
+                                html = book.description,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 lineHeight = TextUnit(24f, TextUnitType.Sp)

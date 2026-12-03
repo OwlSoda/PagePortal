@@ -63,8 +63,13 @@ fun LoginScreen(
         try {
             val customTabsIntent = CustomTabsIntent.Builder().build()
             customTabsIntent.launchUrl(context, Uri.parse(url))
-        } catch (e: Exception) {
-            viewModel.updateError("Unable to open browser: ${e.message}")
+        } catch (_: Exception) {
+            try {
+                val browserIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
+                context.startActivity(browserIntent)
+            } catch (e: Exception) {
+                viewModel.updateError("Unable to open browser ($url): ${e.message}")
+            }
         } finally {
             viewModel.consumeBrowserLaunchUrl()
         }
@@ -218,9 +223,23 @@ fun LoginScreen(
                                             style = MaterialTheme.typography.bodySmall
                                         )
                                     }
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    TextButton(onClick = { viewModel.cancelDeviceAuth() }) {
-                                        Text("Cancel")
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        FilledTonalButton(onClick = { viewModel.reopenBrowserAuth() }) {
+                                            Icon(
+                                                Icons.AutoMirrored.Filled.OpenInNew,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Open Browser")
+                                        }
+                                        TextButton(onClick = { viewModel.cancelDeviceAuth() }) {
+                                            Text("Cancel")
+                                        }
                                     }
                                 }
                             }

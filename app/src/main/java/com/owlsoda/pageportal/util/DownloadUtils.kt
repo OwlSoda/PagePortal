@@ -176,10 +176,10 @@ object DownloadUtils {
         headers: Map<String, String> = emptyMap(),
         onProgress: suspend (Float) -> Unit
     ) = coroutineScope {
-        // Smart strategy: token URLs always use single stream
-        val hasToken = url.contains("token=")
-        if (hasToken) {
-            Log.d(TAG, "URL has embedded token — forcing single stream")
+        // Smart strategy: token URLs and dynamic Storyteller /files endpoints always use single stream
+        val forceSingle = url.contains("token=") || url.contains("/files")
+        if (forceSingle) {
+            Log.d(TAG, "Forcing single stream download for $url")
             downloadFileSingle(client, url, file, headers, onProgress)
             return@coroutineScope
         }
@@ -251,11 +251,8 @@ object DownloadUtils {
             onProgress(1.0f)
         } catch (e: Exception) {
             Log.w(TAG, "Multi-part download failed, falling back to single stream: ${e.message}")
-            // Clear the file size if it was pre-allocated to avoid corrupted resume
-            if (file.exists() && file.length() == contentLength) {
-                 // don't delete, just truncate or let singleDownload handle it. 
-                 // Actually, if we pre-allocated, we should probably delete to be safe.
-                 file.delete() 
+            if (file.exists()) {
+                file.delete()
             }
             downloadFileSingle(client, url, file, headers, onProgress)
         }
@@ -283,9 +280,9 @@ object DownloadUtils {
                     .build()
 
                 client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful && response.code != 206) {
-                        Log.e(TAG, "Part download HTTP error: ${response.code} for range $start-$end")
-                        throw Exception("Part download failed (HTTP ${response.code})")
+                    if (response.code != 206) {
+                        Log.e(TAG, "Part download expected HTTP 206, got ${response.code} for range $start-$end")
+                        throw Exception("Server ignored Range request (HTTP ${response.code})")
                     }
 
                     val body = response.body ?: throw Exception("Empty part body")
@@ -467,18 +464,34 @@ object DownloadUtils {
                 DownloadFormat.EBOOK, DownloadFormat.READALOUD, DownloadFormat.AUDIOBOOK_RPF -> {
                     // EPUB and ZIP both start with PK (0x50 0x4B)
                     if (header[0] != 0x50.toByte() || header[1] != 0x4B.toByte()) {
-                        // Check if it's HTML
                         if (headerStr.contains("<") || headerStr.contains("html", ignoreCase = true)) {
                             return "Server returned an HTML error page instead of the file"
                         }
-                        Log.w(TAG, "File magic bytes don't match ZIP/EPUB: ${header.take(4).map { "0x%02x".format(it) }}")
-                        // Don't fail — some valid files have unusual headers
+                        if (headerStr.trimStart().startsWith("{")) {
+                            return "Server returned a JSON error instead of the book file"
+                        }
+                        return "Downloaded file is not a valid EPUB/ZIP archive"
+                    }
+                    // Verify the ZIP central directory is complete (catches truncated downloads)
+                    try {
+                        java.util.zip.ZipFile(file).use { zip ->
+                            if (!zip.entries().hasMoreElements()) {
+                                return "Downloaded archive is empty"
+                            }
+                            if ((format == DownloadFormat.EBOOK || format == DownloadFormat.READALOUD) &&
+                                zip.getEntry("META-INF/container.xml") == null
+                            ) {
+                                return "Downloaded EPUB is missing META-INF/container.xml"
+                            }
+                        }
+                    } catch (e: Exception) {
+                        return "Downloaded archive is corrupted or incomplete (${e.message})"
                     }
                 }
                 DownloadFormat.AUDIO -> {
-                    // M4B/M4A/MP4 contain 'ftyp' at offset 4
+                    // M4B/M4A/MP4 contain 'ftyp' at offset 4, MP3 starts with ID3 or frame sync, ZIP starts with PK
                     val ftypCheck = String(header, 4, 4, Charsets.ISO_8859_1)
-                    if (ftypCheck != "ftyp" && !headerStr.startsWith("ID3")) {
+                    if (ftypCheck != "ftyp" && !headerStr.startsWith("ID3") && !(header[0] == 0x50.toByte() && header[1] == 0x4B.toByte())) {
                         if (headerStr.contains("<") || headerStr.contains("html", ignoreCase = true)) {
                             return "Server returned an HTML error page instead of the audio file"
                         }
