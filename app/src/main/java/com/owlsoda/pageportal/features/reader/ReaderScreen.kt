@@ -1,5 +1,9 @@
 package com.owlsoda.pageportal.features.reader
 
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
 import com.owlsoda.pageportal.core.extensions.escapeForJs
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -1105,6 +1109,7 @@ fun SearchDialog(
     onResultClick: (SearchResult) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    val focusManager = LocalFocusManager.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1120,6 +1125,8 @@ fun SearchDialog(
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Search...") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                     trailingIcon = {
                         if (query.isNotEmpty()) {
                             IconButton(onClick = { query = "" }) {
