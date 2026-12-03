@@ -24,3 +24,6 @@
 ## 2024-11-01 - Screen Reader Accessibility Labels
 **Learning:** Visual-only indicators (like cover images or generic action icons) are inaccessible to blind or low-vision users. Providing meaningful `contentDescription` attributes is essential for screen reader users to navigate the app effectively.
 **Action:** Always provide descriptive `contentDescription` values for interactive elements and decorative images that convey information. Avoid `null` descriptions unless the image is purely decorative and has no semantic meaning.
+## 2024-05-26 - Compose TextFields Soft Keyboard Actions
+**Learning:** In Jetpack Compose, default text fields show an "Enter" key on the soft keyboard which may not dismiss the keyboard. Users expect search fields to have a "Search" key that dismisses the keyboard and executes the action.
+**Action:** Use `keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)` and `keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() })` with `val focusManager = LocalFocusManager.current` to provide a standard intuitive search field interaction.
