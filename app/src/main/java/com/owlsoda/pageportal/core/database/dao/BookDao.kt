@@ -53,6 +53,14 @@ interface BookDao {
     
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBooks(books: List<BookEntity>)
+
+    /**
+     * Upserts books without deleting existing rows on conflict (unlike INSERT OR REPLACE),
+     * preventing SQLite ON DELETE CASCADE from wiping progress, reading visits, bookmarks,
+     * and highlights during library syncs.
+     */
+    @Upsert
+    suspend fun upsertBooks(books: List<BookEntity>)
     
     @Update
     suspend fun updateBook(book: BookEntity)

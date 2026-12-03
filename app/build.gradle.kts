@@ -18,8 +18,8 @@ android {
         applicationId = "com.owlsoda.pageportal"
         minSdk = 26
         targetSdk = 36
-        versionCode = 101
-        versionName = "2.0.0-alpha.2"
+        versionCode = 102
+        versionName = "2.0.0-alpha.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

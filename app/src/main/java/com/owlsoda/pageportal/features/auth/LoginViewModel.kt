@@ -9,6 +9,7 @@ import com.owlsoda.pageportal.services.ServiceType
 import com.owlsoda.pageportal.services.storyteller.v3.StorytellerDeviceAuthManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +34,8 @@ data class LoginUiState(
     val deviceVerificationUrl: String? = null,
     val browserLaunchUrl: String? = null,
     val isPollingDeviceAuth: Boolean = false,
+    val deviceAuthStatusText: String = "Waiting for browser approval...",
+    val loggedInViaBrowser: Boolean = false,
     val isLoading: Boolean = false,
     val error: String? = null,
     val isLoggedIn: Boolean = false
@@ -50,6 +53,7 @@ class LoginViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(LoginUiState())
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
 
+    private val pollNudge = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private var devicePollJob: Job? = null
 
     init {
@@ -106,6 +110,16 @@ class LoginViewModel @Inject constructor(
         _uiState.update { it.copy(browserLaunchUrl = url) }
     }
 
+    /**
+     * Nudges the active device-authorization poll loop to check approval immediately
+     * (called automatically when returning from Chrome Custom Tabs or via the Check Now button).
+     */
+    fun checkDeviceAuthNow() {
+        if (!_uiState.value.isPollingDeviceAuth) return
+        _uiState.update { it.copy(deviceAuthStatusText = "Checking browser approval...") }
+        pollNudge.tryEmit(Unit)
+    }
+
     fun updateError(message: String) {
         _uiState.update { it.copy(error = message, isLoading = false, isPollingDeviceAuth = false) }
     }
@@ -119,6 +133,7 @@ class LoginViewModel @Inject constructor(
                 deviceVerificationUrl = null,
                 browserLaunchUrl = null,
                 isPollingDeviceAuth = false,
+                deviceAuthStatusText = "Waiting for browser approval...",
                 isLoading = false
             )
         }
@@ -162,6 +177,7 @@ class LoginViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             isPollingDeviceAuth = true,
+                            deviceAuthStatusText = "Waiting for browser approval...",
                             deviceUserCode = session.userCode,
                             deviceVerificationUrl = openUrl,
                             browserLaunchUrl = openUrl
@@ -173,7 +189,8 @@ class LoginViewModel @Inject constructor(
                             serverUrl = baseUrl,
                             deviceCode = session.deviceCode,
                             initialIntervalSeconds = session.interval,
-                            expiresInSeconds = session.expiresIn
+                            expiresInSeconds = session.expiresIn,
+                            nudgeFlow = pollNudge
                         )
                     ) {
                         is StorytellerDeviceAuthManager.PollOutcome.Approved -> {
@@ -191,6 +208,7 @@ class LoginViewModel @Inject constructor(
                                         it.copy(
                                             isPollingDeviceAuth = false,
                                             deviceUserCode = null,
+                                            loggedInViaBrowser = true,
                                             isLoggedIn = true
                                         )
                                     }

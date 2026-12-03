@@ -2,7 +2,6 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="color-scheme" content="light dark" />
   <meta
     name="viewport"
     content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no"
@@ -14,6 +13,7 @@
       padding: 0;
       width: 100%;
       height: 100%;
+      background: transparent;
       overflow: hidden;
       overscroll-behavior: none;
       -webkit-user-select: none;
@@ -30,9 +30,36 @@
       height: 100%;
     }
   </style>
+  <script>
+    window.__ppBootErrors = [];
+    window.__ppReportBootError = function(msg) {
+      var text = String(msg || "Unknown reader boot error");
+      window.__ppBootErrors.push(text);
+      try {
+        if (window.PagePortalNative && typeof window.PagePortalNative.onError === "function") {
+          window.PagePortalNative.onError(text);
+        }
+      } catch (_) {}
+    };
+    window.addEventListener("error", function(ev) {
+      var detail = ev && ev.message ? ev.message : "Script error";
+      if (ev && ev.filename) {
+        detail += " (" + ev.filename + ":" + (ev.lineno || 0) + ")";
+      }
+      window.__ppReportBootError(detail);
+    });
+    window.addEventListener("unhandledrejection", function(ev) {
+      var reason = ev && ev.reason ? (ev.reason.message || String(ev.reason)) : "Unhandled promise rejection";
+      window.__ppReportBootError(reason);
+    });
+  </script>
 </head>
 <body>
   <div id="reader-root"></div>
-  <script type="module" src="./pageportal-bridge.js"></script>
+  <script
+    type="module"
+    src="./pageportal-bridge.js"
+    onerror="window.__ppReportBootError('Failed to load pageportal-bridge.js module')"
+  ></script>
 </body>
 </html>

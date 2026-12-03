@@ -61,6 +61,11 @@ async function buildOnDemandEpubBook(manifestUrl) {
   const manifest = await res.json()
   const rawEntries = manifest.entries || {}
   const entrySizes = new Map(Object.entries(rawEntries))
+  const lowerEntryMap = new Map()
+  for (const key of entrySizes.keys()) {
+    const norm = key.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "")
+    lowerEntryMap.set(norm.toLowerCase(), key)
+  }
   if (entrySizes.size === 0) {
     throw new Error("EPUB archive contains no readable entries")
   }
@@ -69,12 +74,20 @@ async function buildOnDemandEpubBook(manifestUrl) {
 
   const resolveKey = (name) => {
     if (!name) return null
-    const clean = String(name).replace(/^\/+/, "")
+    const clean = String(name).replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "")
     if (entrySizes.has(clean)) return clean
     try {
       const decoded = decodeURIComponent(clean)
       if (entrySizes.has(decoded)) return decoded
+      const lowerDecoded = lowerEntryMap.get(decoded.toLowerCase())
+      if (lowerDecoded) return lowerDecoded
     } catch (_) {}
+    try {
+      const encoded = encodeURI(clean)
+      if (entrySizes.has(encoded)) return encoded
+    } catch (_) {}
+    const lower = lowerEntryMap.get(clean.toLowerCase())
+    if (lower) return lower
     return null
   }
 
@@ -101,6 +114,7 @@ async function buildOnDemandEpubBook(manifestUrl) {
     },
   }
 
+  console.log(`[PagePortalReader] Manifest loaded (${entrySizes.size} entries); initializing EPUB...`)
   return await new EPUB(loader).init()
 }
 
@@ -268,8 +282,13 @@ function flattenToc(items, depth = 0, out = []) {
   return out
 }
 
+let isOpeningBook = false
+
 async function openBook(bookUrl, initialTarget) {
+  if (isOpeningBook) return
+  isOpeningBook = true
   try {
+    console.log(`[PagePortalReader] openBook(${bookUrl}, target=${initialTarget || "none"})`)
     const root = document.getElementById("reader-root")
     if (view) {
       view.close?.()
@@ -288,6 +307,7 @@ async function openBook(bookUrl, initialTarget) {
         lastLoadedHref = section.id
       }
       attachDocumentListeners(doc, index)
+      console.log(`[PagePortalReader] Section loaded: index=${index}, href=${section?.id || ""}`)
     })
 
     view.addEventListener("relocate", (e) => {
@@ -321,9 +341,15 @@ async function openBook(bookUrl, initialTarget) {
     applyRendererLayout(currentConfig)
 
     const toc = flattenToc(view.book?.toc || [])
+    const sectionCount = view.book?.sections?.length || 0
+    console.log(`[PagePortalReader] Book ready: "${view.book?.metadata?.title || ""}" (${sectionCount} sections, ${toc.length} toc items)`)
+    if (sectionCount === 0) {
+      throw new Error("EPUB spine has no readable chapters")
+    }
+
     notifyNative("onBookReady", {
       title: view.book?.metadata?.title || "",
-      sectionCount: view.book?.sections?.length || 0,
+      sectionCount,
       toc,
     })
 
@@ -331,7 +357,8 @@ async function openBook(bookUrl, initialTarget) {
       isProgrammaticNavigation = true
       try {
         await view.init({ lastLocation: initialTarget })
-      } catch (_) {
+      } catch (targetErr) {
+        console.warn("[PagePortalReader] initialTarget failed, falling back to text start:", targetErr)
         isProgrammaticNavigation = true
         await view.init({ showTextStart: true })
       }
@@ -339,9 +366,19 @@ async function openBook(bookUrl, initialTarget) {
       isProgrammaticNavigation = true
       await view.init({ showTextStart: true })
     }
+
+    // Safeguard: if landmarks/textStart resolved to nothing, explicitly navigate to section 0
+    const renderedContents = view.renderer?.getContents?.() || []
+    if (renderedContents.length === 0) {
+      console.warn("[PagePortalReader] view.init rendered 0 sections; forcing goTo(0)")
+      isProgrammaticNavigation = true
+      await view.goTo(0)
+    }
   } catch (err) {
     console.error("Failed to open EPUB in foliate-js:", err)
     notifyNative("onError", String(err?.message || err))
+  } finally {
+    isOpeningBook = false
   }
 }
 
@@ -473,4 +510,6 @@ window.PagePortalReader = {
   searchBook,
 }
 
+window.__ppEngineReady = true
+console.log("[PagePortalReader] Engine ready, notifying native bridge...")
 notifyNative("onEngineReady")

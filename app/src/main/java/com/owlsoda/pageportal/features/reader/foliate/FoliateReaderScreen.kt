@@ -258,8 +258,15 @@ fun FoliateReaderScreen(
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.error
                         )
-                        Button(onClick = onBack) {
-                            Text("Go Back")
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (state.bookFile != null) {
+                                FilledTonalButton(onClick = viewModel::retryEngineLoad) {
+                                    Text("Retry")
+                                }
+                            }
+                            Button(onClick = onBack) {
+                                Text("Go Back")
+                            }
                         }
                     }
                 }
@@ -280,70 +287,123 @@ fun FoliateReaderScreen(
                         }
                     }
 
-                    if (foldableState.isTabletop) {
-                        // Foldable Tabletop Posture: top pane renders foliate-js text,
-                        // bottom pane below the hinge renders hands-free ReadAloud controls.
-                        val hingeHeightDp = (foldableState.posture as? FoldPosture.TabletopPosture)?.hingeHeightDp ?: 16.dp
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f)
-                            ) {
-                                FoliateReaderWebView(
-                                    bookFile = bookFile,
-                                    initialTarget = state.initialTarget,
-                                    styleConfig = styleConfig,
-                                    controller = controller,
-                                    onBookReady = viewModel::onBookReady,
-                                    onRelocate = viewModel::onRelocate,
-                                    onTapZone = handleTapZone,
-                                    onSpanTapped = viewModel::onSpanTapped,
-                                    onSearchResults = viewModel::onSearchResults,
-                                    onTextSelected = viewModel::onTextSelected,
-                                    onError = viewModel::onWebViewError,
-                                    modifier = Modifier.fillMaxSize()
+                    // Watchdog: never allow the reader to stay silently blank if the WebView engine stalls
+                    LaunchedEffect(bookFile, state.reloadNonce, state.isEngineRendered) {
+                        if (!state.isEngineRendered) {
+                            kotlinx.coroutines.delay(12_000L)
+                            if (!state.isEngineRendered && state.error == null) {
+                                viewModel.onWebViewError(
+                                    "Timed out rendering ${bookFile.name}. Check App Logs in Settings for details."
                                 )
                             }
-                            Spacer(modifier = Modifier.height(hingeHeightDp.coerceAtLeast(8.dp)))
-                            TabletopControlDeck(
-                                state = state,
-                                onBack = {
-                                    viewModel.onLeaveReader()
-                                    onBack()
-                                },
-                                onPrevPage = controller::prevPage,
-                                onNextPage = controller::nextPage,
-                                onTogglePlay = viewModel::toggleReadAloudPlayPause,
-                                onSeekBack = viewModel::seekBack,
-                                onSeekForward = viewModel::seekForward,
-                                onCycleSpeed = viewModel::cyclePlaybackSpeed,
-                                onToggleVoiceBoost = viewModel::toggleVoiceBoost,
-                                onToggleSleepChapter = viewModel::toggleSleepEndOfChapter,
-                                onReturnToNarration = viewModel::returnToNarration,
-                                onOpenToc = { activeSheet = ReaderSheet.TOC },
-                                onOpenAppearance = { activeSheet = ReaderSheet.APPEARANCE },
-                                onOpenTimeline = { activeSheet = ReaderSheet.TIMELINE },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f)
+                        }
+                    }
+
+                    androidx.compose.runtime.key(bookFile.absolutePath, state.reloadNonce) {
+                        if (foldableState.isTabletop) {
+                            // Foldable Tabletop Posture: top pane renders foliate-js text,
+                            // bottom pane below the hinge renders hands-free ReadAloud controls.
+                            val hingeHeightDp = (foldableState.posture as? FoldPosture.TabletopPosture)?.hingeHeightDp ?: 16.dp
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f)
+                                ) {
+                                    FoliateReaderWebView(
+                                        bookFile = bookFile,
+                                        initialTarget = state.initialTarget,
+                                        styleConfig = styleConfig,
+                                        controller = controller,
+                                        onBookReady = viewModel::onBookReady,
+                                        onRelocate = viewModel::onRelocate,
+                                        onTapZone = handleTapZone,
+                                        onSpanTapped = viewModel::onSpanTapped,
+                                        onSearchResults = viewModel::onSearchResults,
+                                        onTextSelected = viewModel::onTextSelected,
+                                        onError = viewModel::onWebViewError,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(hingeHeightDp.coerceAtLeast(8.dp)))
+                                TabletopControlDeck(
+                                    state = state,
+                                    onBack = {
+                                        viewModel.onLeaveReader()
+                                        onBack()
+                                    },
+                                    onPrevPage = controller::prevPage,
+                                    onNextPage = controller::nextPage,
+                                    onTogglePlay = viewModel::toggleReadAloudPlayPause,
+                                    onSeekBack = viewModel::seekBack,
+                                    onSeekForward = viewModel::seekForward,
+                                    onCycleSpeed = viewModel::cyclePlaybackSpeed,
+                                    onToggleVoiceBoost = viewModel::toggleVoiceBoost,
+                                    onToggleSleepChapter = viewModel::toggleSleepEndOfChapter,
+                                    onReturnToNarration = viewModel::returnToNarration,
+                                    onOpenToc = { activeSheet = ReaderSheet.TOC },
+                                    onOpenAppearance = { activeSheet = ReaderSheet.APPEARANCE },
+                                    onOpenTimeline = { activeSheet = ReaderSheet.TIMELINE },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f)
+                                )
+                            }
+                        } else {
+                            FoliateReaderWebView(
+                                bookFile = bookFile,
+                                initialTarget = state.initialTarget,
+                                styleConfig = styleConfig,
+                                controller = controller,
+                                onBookReady = viewModel::onBookReady,
+                                onRelocate = viewModel::onRelocate,
+                                onTapZone = handleTapZone,
+                                onSpanTapped = viewModel::onSpanTapped,
+                                onSearchResults = viewModel::onSearchResults,
+                                onTextSelected = viewModel::onTextSelected,
+                                onError = viewModel::onWebViewError,
+                                modifier = Modifier.fillMaxSize()
                             )
                         }
-                    } else {
-                        FoliateReaderWebView(
-                            bookFile = bookFile,
-                            initialTarget = state.initialTarget,
-                            styleConfig = styleConfig,
-                            controller = controller,
-                            onBookReady = viewModel::onBookReady,
-                            onRelocate = viewModel::onRelocate,
-                            onTapZone = handleTapZone,
-                            onSpanTapped = viewModel::onSpanTapped,
-                            onSearchResults = viewModel::onSearchResults,
-                            onTextSelected = viewModel::onTextSelected,
-                            onError = viewModel::onWebViewError,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                    }
+
+                    // Show themed loading overlay until foliate-js renders the first page
+                    AnimatedVisibility(
+                        visible = !state.isEngineRendered,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(readerBgColor)
+                        ) {
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = Color(android.graphics.Color.parseColor(state.theme.textColor))
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                CircularProgressIndicator()
+                                Text(
+                                    text = "Rendering ${state.bookTitle.ifBlank { "book" }}...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color(android.graphics.Color.parseColor(state.theme.textColor))
+                                )
+                            }
+                        }
                     }
                 }
             }
