@@ -199,4 +199,48 @@ class SmilTimelineIndexTest {
         val index = SmilTimelineIndex.parseFromEpub(plain)
         assertTrue(index.isEmpty)
     }
+
+    @Test
+    fun `parses SMIL overlays with percent-encoded spaces, literal plus signs, case mismatch, and hyphenated clip attributes`() {
+        val tricky = tempFolder.newFile("tricky_readaloud.epub")
+        ZipOutputStream(FileOutputStream(tricky)).use { zip ->
+            zip.putNextEntry(ZipEntry("META-INF/container.xml"))
+            zip.write(
+                "<container><rootfiles><rootfile full-path='OEBPS/content.opf'/></rootfiles></container>".toByteArray()
+            )
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("OEBPS/content.opf"))
+            zip.write(
+                """<package>
+                    <manifest>
+                        <item id='c1' href='Text/Part%201+Intro.xhtml' media-type='application/xhtml+xml' media-overlay='mo1'/>
+                        <item id='mo1' href='MediaOverlays/part1.smil' media-type='application/smil+xml'/>
+                    </manifest>
+                    <spine><itemref idref='c1'/></spine>
+                </package>""".toByteArray()
+            )
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("OEBPS/MediaOverlays/part1.smil"))
+            zip.write(
+                """<smil><body>
+                    <par id='p1'>
+                        <text src='../Text/Part%201+Intro.xhtml#s1'/>
+                        <audio src='../audio/Track%2001+Main.mp4' clip-begin='0s' clip-end='4.25s'/>
+                    </par>
+                </body></smil>""".toByteArray()
+            )
+            zip.closeEntry()
+            // Stored with uppercase Audio/ folder and literal spaces + '+'
+            zip.putNextEntry(ZipEntry("OEBPS/Audio/Track 01+Main.mp4"))
+            zip.write(ByteArray(128))
+            zip.closeEntry()
+        }
+
+        val index = SmilTimelineIndex.parseFromEpub(tricky)
+        assertEquals(1, index.tracks.size)
+        assertEquals("OEBPS/Audio/Track 01+Main.mp4", index.tracks.first().audioEntryPath)
+        assertEquals(1, index.allSpans.size)
+        assertEquals(4_250L, index.totalDurationMs)
+        assertEquals("s1", index.findSpanAt(0, 1_000L)?.fragmentId)
+    }
 }

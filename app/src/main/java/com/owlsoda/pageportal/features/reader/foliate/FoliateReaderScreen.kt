@@ -408,6 +408,136 @@ fun FoliateReaderScreen(
                 }
             }
 
+            // Persistent docked ReadAloud player bar (visible by default whenever ReadAloud is available
+            // and full chrome is hidden, with a collapse toggle down to a compact floating play pill)
+            var playerBarCollapsed by remember { mutableStateOf(false) }
+            if (state.isReadAloudAvailable && !chromeVisible && !foldableState.isTabletop && state.isEngineRendered) {
+                if (playerBarCollapsed) {
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        tonalElevation = 6.dp,
+                        shadowElevation = 8.dp,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            FilledIconButton(
+                                onClick = viewModel::toggleReadAloudPlayPause,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (state.playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = if (state.playback.isPlaying) "Pause" else "Play"
+                                )
+                            }
+                            TextButton(onClick = { playerBarCollapsed = false }) {
+                                Text("Controls")
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        tonalElevation = 6.dp,
+                        shadowElevation = 10.dp,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = formatReadAloudTime(state.playback.globalPositionMs, state.playback.totalDurationMs),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    TextButton(
+                                        onClick = { chromeVisible = true },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                    ) {
+                                        Text("Menu", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    TextButton(
+                                        onClick = { playerBarCollapsed = true },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                    ) {
+                                        Text("Hide", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
+                            state.playback.playbackError?.let { err ->
+                                Text(
+                                    text = "Audio error: $err",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            ReadAloudTransportRow(
+                                playback = state.playback,
+                                onSeekBack = viewModel::seekBack,
+                                onTogglePlay = viewModel::toggleReadAloudPlayPause,
+                                onSeekForward = viewModel::seekForward,
+                                onCycleSpeed = viewModel::cyclePlaybackSpeed,
+                                onToggleVoiceBoost = viewModel::toggleVoiceBoost,
+                                onToggleSleepEndOfChapter = viewModel::toggleSleepEndOfChapter
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Helpful notice if the user explicitly opened ReadAloud mode on a file without SMIL audio
+            val notice = state.readAloudNotice
+            if (notice != null && !state.isReadAloudAvailable && !chromeVisible && !foldableState.isTabletop && state.isEngineRendered) {
+                Surface(
+                    tonalElevation = 6.dp,
+                    shadowElevation = 8.dp,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = notice,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { chromeVisible = true }) {
+                            Text("Menu")
+                        }
+                    }
+                }
+            }
+
             // Floating "Return to Narration" pill when user freely browses ahead/back during ReadAloud
             AnimatedVisibility(
                 visible = state.isFreeBrowsing && state.playback.isPlaying && !foldableState.isTabletop,
@@ -415,7 +545,7 @@ fun FoliateReaderScreen(
                 exit = fadeOut() + slideOutVertically { it },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = if (chromeVisible) 128.dp else 28.dp)
+                    .padding(bottom = if (chromeVisible || state.isReadAloudAvailable) 136.dp else 28.dp)
             ) {
                 FilledTonalButton(
                     onClick = viewModel::returnToNarration,
@@ -562,6 +692,15 @@ fun FoliateReaderScreen(
                         )
 
                         if (state.isReadAloudAvailable) {
+                            state.playback.playbackError?.let { err ->
+                                Text(
+                                    text = "Audio error: $err",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             ReadAloudTransportRow(
                                 playback = state.playback,
                                 onSeekBack = viewModel::seekBack,
@@ -704,6 +843,21 @@ private fun ReadAloudTransportRow(
                 )
             }
         }
+    }
+}
+
+private fun formatReadAloudTime(positionMs: Long, durationMs: Long): String {
+    fun fmt(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val hours = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        return if (hours > 0) "%d:%02d:%02d".format(hours, mins, secs) else "%d:%02d".format(mins, secs)
+    }
+    return if (durationMs > 0L) {
+        "${fmt(positionMs)} / ${fmt(durationMs)}"
+    } else {
+        "ReadAloud"
     }
 }
 
