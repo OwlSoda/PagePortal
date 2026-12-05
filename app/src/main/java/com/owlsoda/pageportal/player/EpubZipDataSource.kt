@@ -148,7 +148,9 @@ class EpubZipDataSource : BaseDataSource(/* isNetwork = */ false) {
 
         fun parseUri(uri: Uri): Pair<String, String>? {
             if (uri.scheme != SCHEME) return null
-            val raw = uri.schemeSpecificPart?.removePrefix("//") ?: return null
+            // Use encodedSchemeSpecificPart so android.net.Uri does NOT pre-decode %2B to '+'
+            // before URLDecoder.decode runs (which would otherwise corrupt literal '+' into spaces).
+            val raw = uri.encodedSchemeSpecificPart?.removePrefix("//") ?: return null
             val separatorIdx = raw.indexOf('!')
             if (separatorIdx <= 0 || separatorIdx >= raw.lastIndex) return null
             val archive = URLDecoder.decode(raw.substring(0, separatorIdx), "UTF-8")
