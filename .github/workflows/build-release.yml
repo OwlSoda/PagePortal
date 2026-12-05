@@ -53,6 +53,17 @@ jobs:
           EOF
           fi
 
+      - name: Set up Python & Playwright for Reader E2E verification
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run Foliate ReadAloud Reader E2E tests (Chromium)
+        run: |
+          pip install playwright
+          playwright install chromium
+          python3 scripts/reader-e2e-test.py
+
       - name: Run unit tests & build release APK
         run: gradle testDebugUnitTest assembleRelease --no-daemon
 

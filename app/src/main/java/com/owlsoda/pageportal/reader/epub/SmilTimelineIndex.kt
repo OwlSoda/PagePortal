@@ -167,14 +167,24 @@ class SmilTimelineIndex(
                 return SmilTimelineIndex(epubFile.absolutePath, emptyList(), emptyList(), 0L)
             }
             ZipFile(epubFile).use { zip ->
-                val opfPath = findOpfPath(zip)
-                    ?: return SmilTimelineIndex(epubFile.absolutePath, emptyList(), emptyList(), 0L)
-                val opfEntry = zip.getEntry(opfPath)
-                    ?: return SmilTimelineIndex(epubFile.absolutePath, emptyList(), emptyList(), 0L)
-                val opfBaseDir = parentDir(opfPath)
+                val zipIndex = buildZipEntryIndex(zip)
+                val opfPath = findOpfPath(zip, zipIndex)
+                    ?: run {
+                        log("No OPF path found in ${epubFile.name}")
+                        return SmilTimelineIndex(epubFile.absolutePath, emptyList(), emptyList(), 0L)
+                    }
+                val opfEntry = findZipEntry(zip, zipIndex, opfPath)
+                    ?: run {
+                        log("OPF entry missing ($opfPath) in ${epubFile.name}")
+                        return SmilTimelineIndex(epubFile.absolutePath, emptyList(), emptyList(), 0L)
+                    }
+                val opfBaseDir = parentDir(opfEntry.name)
 
                 val opfDoc = zip.getInputStream(opfEntry).use { parseXml(it) }
-                    ?: return SmilTimelineIndex(epubFile.absolutePath, emptyList(), emptyList(), 0L)
+                    ?: run {
+                        log("Failed to parse OPF XML ($opfPath) in ${epubFile.name}")
+                        return SmilTimelineIndex(epubFile.absolutePath, emptyList(), emptyList(), 0L)
+                    }
 
                 data class ManifestItem(
                     val id: String,
@@ -200,7 +210,7 @@ class SmilTimelineIndex(
                     )
                 }
 
-                // Collect SMIL files in spine order first; fallback to any SMIL manifest items
+                // Collect SMIL files in spine order first; fallback to any SMIL manifest items or .smil ZIP entries
                 val orderedSmilEntries = LinkedHashSet<Pair<String, String>>() // (smilPath, label)
                 for (i in 0 until itemNodes.length) {
                     val el = itemNodes.item(i) as? Element ?: continue
@@ -216,8 +226,15 @@ class SmilTimelineIndex(
                         .filter { it.mediaType.contains("smil", ignoreCase = true) || it.href.endsWith(".smil", ignoreCase = true) }
                         .forEach { orderedSmilEntries.add(it.href to it.id) }
                 }
+                if (orderedSmilEntries.isEmpty()) {
+                    zipIndex.allEntries
+                        .filter { it.name.endsWith(".smil", ignoreCase = true) }
+                        .sortedBy { it.name }
+                        .forEach { orderedSmilEntries.add(it.name to it.name.substringAfterLast('/')) }
+                }
 
                 if (orderedSmilEntries.isEmpty()) {
+                    log("No SMIL overlays in ${epubFile.name} (opf=$opfPath, manifest=${manifestById.size})")
                     return SmilTimelineIndex(epubFile.absolutePath, emptyList(), emptyList(), 0L)
                 }
 
@@ -230,12 +247,14 @@ class SmilTimelineIndex(
                 )
 
                 val rawPars = mutableListOf<RawPar>()
-                val trackOrder = LinkedHashMap<String, String>() // audioEntryPath -> label
+                val trackOrder = LinkedHashMap<String, String>() // canonical zip entry name -> label
                 val trackMaxEndMs = mutableMapOf<String, Long>()
+                var missingAudioCount = 0
+                var firstMissingAudio: String? = null
 
                 for ((smilPath, label) in orderedSmilEntries) {
-                    val smilEntry = zip.getEntry(smilPath) ?: zip.getEntry(smilPath.trimStart('/')) ?: continue
-                    val smilBaseDir = parentDir(smilPath)
+                    val smilEntry = findZipEntry(zip, zipIndex, smilPath) ?: continue
+                    val smilBaseDir = parentDir(smilEntry.name)
                     val smilDoc = zip.getInputStream(smilEntry).use { parseXml(it) } ?: continue
                     val allElements = smilDoc.getElementsByTagName("*")
                     for (i in 0 until allElements.length) {
@@ -254,8 +273,10 @@ class SmilTimelineIndex(
                                 "text" -> textSrc = child.getAttribute("src")
                                 "audio" -> {
                                     audioSrc = child.getAttribute("src")
-                                    clipBeginMs = parseSmilClockMs(child.getAttribute("clipBegin"))
-                                    clipEndMs = parseSmilClockMs(child.getAttribute("clipEnd"))
+                                    val beginRaw = child.getAttribute("clipBegin").ifBlank { child.getAttribute("clip-begin") }
+                                    val endRaw = child.getAttribute("clipEnd").ifBlank { child.getAttribute("clip-end") }
+                                    clipBeginMs = parseSmilClockMs(beginRaw)
+                                    clipEndMs = parseSmilClockMs(endRaw)
                                 }
                             }
                         }
@@ -263,24 +284,33 @@ class SmilTimelineIndex(
                         if (textSrc.isNullOrBlank() || audioSrc.isNullOrBlank()) continue
                         val rawHref = textSrc.substringBefore('#')
                         val fragment = textSrc.substringAfter('#', "")
-                        if (fragment.isBlank()) continue
 
                         val resolvedTextHref = resolveRelativePath(smilBaseDir, rawHref)
-                        val resolvedAudioPath = resolveRelativePath(smilBaseDir, audioSrc.substringBefore('#'))
-                        if (zip.getEntry(resolvedAudioPath) == null) continue
+                        val rawAudioPart = audioSrc.substringBefore('#')
+                        val resolvedAudioPath = resolveRelativePath(smilBaseDir, rawAudioPart)
+                        val rawUnencodedAudioPath = resolveRelativePath(smilBaseDir, rawAudioPart, decodePercent = false)
+                        val audioZipEntry = findZipEntry(zip, zipIndex, resolvedAudioPath)
+                            ?: findZipEntry(zip, zipIndex, rawUnencodedAudioPath)
+                            ?: findZipEntryByBasename(zipIndex, resolvedAudioPath.substringAfterLast('/'))
+                        if (audioZipEntry == null) {
+                            missingAudioCount++
+                            if (firstMissingAudio == null) firstMissingAudio = resolvedAudioPath
+                            continue
+                        }
+                        val canonicalAudioPath = audioZipEntry.name
 
-                        trackOrder.putIfAbsent(resolvedAudioPath, label)
+                        trackOrder.putIfAbsent(canonicalAudioPath, label)
                         val effectiveEnd = maxOf(clipEndMs, clipBeginMs)
-                        val prevMax = trackMaxEndMs[resolvedAudioPath] ?: 0L
+                        val prevMax = trackMaxEndMs[canonicalAudioPath] ?: 0L
                         if (effectiveEnd > prevMax) {
-                            trackMaxEndMs[resolvedAudioPath] = effectiveEnd
+                            trackMaxEndMs[canonicalAudioPath] = effectiveEnd
                         }
 
                         rawPars.add(
                             RawPar(
                                 textHref = resolvedTextHref,
                                 fragmentId = fragment,
-                                audioEntryPath = resolvedAudioPath,
+                                audioEntryPath = canonicalAudioPath,
                                 clipBeginMs = clipBeginMs,
                                 clipEndMs = effectiveEnd
                             )
@@ -322,6 +352,12 @@ class SmilTimelineIndex(
                     )
                 }
 
+                log(
+                    "Parsed ${epubFile.name}: smilFiles=${orderedSmilEntries.size}, " +
+                        "tracks=${tracks.size}, spans=${spans.size}, totalMs=$cumulativeMs" +
+                        if (missingAudioCount > 0) ", missingAudio=$missingAudioCount (e.g. $firstMissingAudio)" else ""
+                )
+
                 return SmilTimelineIndex(
                     archivePath = epubFile.absolutePath,
                     tracks = tracks,
@@ -331,8 +367,64 @@ class SmilTimelineIndex(
             }
         }
 
-        private fun findOpfPath(zip: ZipFile): String? {
-            val container = zip.getEntry("META-INF/container.xml") ?: return null
+        private class ZipEntryIndex(
+            val allEntries: List<java.util.zip.ZipEntry>,
+            val byNormalizedLower: Map<String, java.util.zip.ZipEntry>,
+            val byDecodedLower: Map<String, java.util.zip.ZipEntry>,
+            val byBasenameLower: Map<String, List<java.util.zip.ZipEntry>>
+        )
+
+        private fun buildZipEntryIndex(zip: ZipFile): ZipEntryIndex {
+            val all = mutableListOf<java.util.zip.ZipEntry>()
+            val byNorm = HashMap<String, java.util.zip.ZipEntry>()
+            val byDec = HashMap<String, java.util.zip.ZipEntry>()
+            val byBase = HashMap<String, MutableList<java.util.zip.ZipEntry>>()
+            val enum = zip.entries()
+            while (enum.hasMoreElements()) {
+                val e = enum.nextElement()
+                if (e.isDirectory) continue
+                all.add(e)
+                val norm = e.name.replace('\\', '/').removePrefix("./").trimStart('/')
+                byNorm[norm.lowercase()] = e
+                val dec = decodeUriPath(norm)
+                byDec[dec.lowercase()] = e
+                val base = dec.substringAfterLast('/').lowercase()
+                byBase.getOrPut(base) { mutableListOf() }.add(e)
+            }
+            return ZipEntryIndex(all, byNorm, byDec, byBase)
+        }
+
+        private fun findZipEntry(
+            zip: ZipFile,
+            index: ZipEntryIndex,
+            candidatePath: String
+        ): java.util.zip.ZipEntry? {
+            if (candidatePath.isBlank()) return null
+            val clean = candidatePath.replace('\\', '/').removePrefix("./").trimStart('/')
+            zip.getEntry(clean)?.let { return it }
+            zip.getEntry(candidatePath)?.let { return it }
+            index.byNormalizedLower[clean.lowercase()]?.let { return it }
+            val decoded = decodeUriPath(clean)
+            zip.getEntry(decoded)?.let { return it }
+            index.byDecodedLower[decoded.lowercase()]?.let { return it }
+            return null
+        }
+
+        private fun findZipEntryByBasename(
+            index: ZipEntryIndex,
+            basename: String
+        ): java.util.zip.ZipEntry? {
+            if (basename.isBlank()) return null
+            val matches = index.byBasenameLower[decodeUriPath(basename).lowercase()] ?: return null
+            return if (matches.size == 1) matches.first() else null
+        }
+
+        private fun log(message: String) {
+            runCatching { com.owlsoda.pageportal.util.LogManager.log("SmilIndex", message) }
+        }
+
+        private fun findOpfPath(zip: ZipFile, index: ZipEntryIndex): String? {
+            val container = findZipEntry(zip, index, "META-INF/container.xml") ?: return null
             val doc = zip.getInputStream(container).use { parseXml(it) } ?: return null
             val nodes = doc.getElementsByTagName("*")
             for (i in 0 until nodes.length) {
@@ -367,12 +459,29 @@ class SmilTimelineIndex(
             return if (idx >= 0) path.substring(0, idx) else ""
         }
 
-        internal fun resolveRelativePath(baseDir: String, src: String): String {
-            val decoded = runCatching { URLDecoder.decode(src, "UTF-8") }.getOrDefault(src)
-            val combined = if (baseDir.isBlank() || decoded.startsWith("/")) {
-                decoded.trimStart('/')
+        /**
+         * Decodes `%XX` URI percent-escapes WITHOUT turning literal `+` characters into spaces
+         * (unlike `URLDecoder.decode`, which breaks filenames containing `+`).
+         */
+        internal fun decodeUriPath(path: String): String {
+            if (!path.contains('%')) return path
+            return runCatching {
+                URLDecoder.decode(path.replace("+", "%2B"), "UTF-8")
+            }.getOrDefault(path)
+        }
+
+        internal fun resolveRelativePath(
+            baseDir: String,
+            src: String,
+            decodePercent: Boolean = true
+        ): String {
+            val decoded = if (decodePercent) decodeUriPath(src) else src
+            val cleanBase = baseDir.replace('\\', '/')
+            val cleanSrc = decoded.replace('\\', '/')
+            val combined = if (cleanBase.isBlank() || cleanSrc.startsWith("/")) {
+                cleanSrc.trimStart('/')
             } else {
-                "$baseDir/$decoded"
+                "$cleanBase/$cleanSrc"
             }
             val segments = mutableListOf<String>()
             for (seg in combined.split('/')) {
@@ -386,8 +495,9 @@ class SmilTimelineIndex(
         }
 
         internal fun normalizeLookupPath(path: String): String =
-            runCatching { URLDecoder.decode(path, "UTF-8") }
-                .getOrDefault(path)
+            decodeUriPath(path)
+                .replace('\\', '/')
+                .removePrefix("./")
                 .trimStart('/')
                 .substringBefore('#')
 

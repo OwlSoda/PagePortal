@@ -69,7 +69,9 @@ data class FoliateReaderUiState(
     val currentSectionIndex: Int = 0,
     val totalSections: Int = 1,
     val progression: Double = 0.0,
+    val isReadAloudRequested: Boolean = false,
     val isReadAloudAvailable: Boolean = false,
+    val readAloudNotice: String? = null,
     val isFreeBrowsing: Boolean = false,
     val playback: ReadAloudPlaybackState = ReadAloudPlaybackState(),
     val readingVisits: List<ReadingVisitEntity> = emptyList(),
@@ -267,7 +269,7 @@ class FoliateReaderViewModel @Inject constructor(
             }
             smilIndex = parsedSmil?.takeUnless { it.isEmpty }
             val hasReadAloud = smilIndex != null
-            LogManager.log("FoliateReader", "loadBook($bookId): SMIL readAloud=$hasReadAloud (spans=${smilIndex?.allSpans?.size ?: 0})")
+            LogManager.log("FoliateReader", "loadBook($bookId): SMIL readAloud=$hasReadAloud (tracks=${smilIndex?.tracks?.size ?: 0}, spans=${smilIndex?.allSpans?.size ?: 0})")
 
             // Load existing saved progress to construct initial foliate-js target
             val existingProgress = withContext(Dispatchers.IO) { progressDao.getProgressByBookId(bookId) }
@@ -277,6 +279,11 @@ class FoliateReaderViewModel @Inject constructor(
             sessionStartProgression = (existingProgress?.percentComplete ?: 0f) / 100f
 
             val cleanAuthors = parseAuthorsLabel(book.authors)
+            val readAloudNotice = if (preferReadAloud && !hasReadAloud) {
+                "No ReadAloud audio overlays found in ${resolvedFile.name}. Check App Logs or re-download ReadAloud."
+            } else {
+                null
+            }
 
             _uiState.update {
                 it.copy(
@@ -287,7 +294,9 @@ class FoliateReaderViewModel @Inject constructor(
                     bookAuthor = cleanAuthors,
                     bookFile = resolvedFile,
                     initialTarget = initialTarget,
+                    isReadAloudRequested = preferReadAloud,
                     isReadAloudAvailable = hasReadAloud,
+                    readAloudNotice = readAloudNotice,
                     progression = (existingProgress?.percentComplete?.toDouble() ?: 0.0) / 100.0
                 )
             }
@@ -665,25 +674,25 @@ class FoliateReaderViewModel @Inject constructor(
     }
 
     private fun resolveBookFile(book: BookEntity, preferReadAloud: Boolean): File? {
-        book.localFilePath?.let { path ->
-            val f = File(path)
-            if (f.exists()) return f
-        }
         val baseDir = appContext.filesDir
         val readAloudFile = DownloadUtils.getFilePath(baseDir, book, DownloadUtils.DownloadFormat.READALOUD)
         val ebookFile = DownloadUtils.getFilePath(baseDir, book, DownloadUtils.DownloadFormat.EBOOK)
+        val savedLocal = book.localFilePath?.let { File(it) }?.takeIf { it.exists() }
 
         return if (preferReadAloud) {
             when {
                 readAloudFile.exists() -> readAloudFile
+                savedLocal != null && savedLocal.name.contains("readaloud", ignoreCase = true) -> savedLocal
+                savedLocal != null && savedLocal.extension.equals("epub", ignoreCase = true) -> savedLocal
                 ebookFile.exists() -> ebookFile
-                else -> null
+                else -> savedLocal
             }
         } else {
             when {
                 readAloudFile.exists() -> readAloudFile
                 ebookFile.exists() -> ebookFile
-                else -> null
+                savedLocal != null && savedLocal.extension.equals("epub", ignoreCase = true) -> savedLocal
+                else -> savedLocal
             }
         }
     }

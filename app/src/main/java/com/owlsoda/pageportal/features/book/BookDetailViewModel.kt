@@ -233,14 +233,7 @@ class BookDetailViewModel @Inject constructor(
         
         viewModelScope.launch {
             try {
-                // If readaloud requested, also ensure ebook is downloaded
-                if (type == "readaloud") {
-                    val hasEbook = target.isEbookDownloaded || linkedBooks.any { it.isEbookDownloaded }
-                    if (!hasEbook && target.hasEbook) {
-                        downloadRepository.startDownload(target.id, target.serverId, target.serviceBookId, "ebook")
-                    }
-                }
-                
+                // Storyteller ReadAloud EPUBs already contain the full text + audio + SMIL overlays.
                 downloadRepository.startDownload(target.id, target.serverId, target.serviceBookId, type)
             } catch (e: Exception) {
                  _state.value = _state.value.copy(error = e.message)

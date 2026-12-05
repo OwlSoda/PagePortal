@@ -215,6 +215,18 @@ function applyRendererLayout(cfg) {
   renderer.setStyles?.(buildContentCss(cfg))
 }
 
+function dispatchTapZoneFromViewportX(viewportX) {
+  const width = window.innerWidth || 1
+  const relX = viewportX / width
+  if (relX < 0.25) {
+    notifyNative("onTapZone", "LEFT")
+  } else if (relX > 0.75) {
+    notifyNative("onTapZone", "RIGHT")
+  } else {
+    notifyNative("onTapZone", "CENTER")
+  }
+}
+
 function attachDocumentListeners(doc, index) {
   if (!doc || doc.__ppAttached) return
   doc.__ppAttached = true
@@ -225,6 +237,10 @@ function attachDocumentListeners(doc, index) {
       return
     }
 
+    // Ignore tap if user just completed a text selection drag
+    const selText = doc.getSelection?.()?.toString()?.trim() || ""
+    if (selText.length > 0) return
+
     const spanWithId = target && target.closest ? target.closest("span[id], p[id]") : null
     if (spanWithId && spanWithId.id && lastLoadedHref) {
       notifyNative("onSpanTapped", {
@@ -234,16 +250,14 @@ function attachDocumentListeners(doc, index) {
       })
     }
 
-    const width = window.innerWidth || 1
-    const clientX = ev.screenX !== undefined ? ev.clientX : width / 2
-    const relX = clientX / width
-    if (relX < 0.25) {
-      notifyNative("onTapZone", "LEFT")
-    } else if (relX > 0.75) {
-      notifyNative("onTapZone", "RIGHT")
-    } else {
-      notifyNative("onTapZone", "CENTER")
-    }
+    // Convert iframe-local clientX into top-level viewport X so paginated multi-column
+    // chapters (where iframe clientX can be thousands of pixels on page 2+) still map
+    // accurately to LEFT / CENTER / RIGHT tap zones.
+    const frameRect = doc.defaultView?.frameElement?.getBoundingClientRect?.()
+    const viewportX = frameRect
+      ? frameRect.left + ev.clientX
+      : (typeof ev.clientX === "number" ? ev.clientX : (window.innerWidth || 1) / 2)
+    dispatchTapZoneFromViewportX(viewportX)
   })
 
   doc.addEventListener("selectionchange", () => {
@@ -290,6 +304,15 @@ async function openBook(bookUrl, initialTarget) {
   try {
     console.log(`[PagePortalReader] openBook(${bookUrl}, target=${initialTarget || "none"})`)
     const root = document.getElementById("reader-root")
+    if (root && !root.__ppMarginTapAttached) {
+      root.__ppMarginTapAttached = true
+      root.addEventListener("click", (ev) => {
+        // Iframe clicks don't bubble across iframe boundary; this catches outer margin taps.
+        if (typeof ev.clientX === "number") {
+          dispatchTapZoneFromViewportX(ev.clientX)
+        }
+      })
+    }
     if (view) {
       view.close?.()
       view.remove()

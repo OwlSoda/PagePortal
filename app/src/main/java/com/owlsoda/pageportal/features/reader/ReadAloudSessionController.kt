@@ -17,6 +17,7 @@ import com.owlsoda.pageportal.player.AutoArtworkProvider
 import com.owlsoda.pageportal.player.PlaybackService
 import com.owlsoda.pageportal.reader.epub.SmilSpan
 import com.owlsoda.pageportal.reader.epub.SmilTimelineIndex
+import com.owlsoda.pageportal.util.LogManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -39,7 +40,8 @@ data class ReadAloudPlaybackState(
     val activeSpan: SmilSpan? = null,
     val voiceBoostEnabled: Boolean = false,
     val sleepTimerMinutes: Int = 0,
-    val sleepEndOfChapter: Boolean = false
+    val sleepEndOfChapter: Boolean = false,
+    val playbackError: String? = null
 )
 
 /**
@@ -73,13 +75,21 @@ class ReadAloudSessionController(
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            _state.update { it.copy(isPlaying = isPlaying) }
+            LogManager.log("ReadAloud", "onIsPlayingChanged=$isPlaying")
+            _state.update { it.copy(isPlaying = isPlaying, playbackError = if (isPlaying) null else it.playbackError) }
             if (isPlaying) {
                 startSyncTicker()
             } else {
                 stopSyncTicker()
                 syncCurrentPositionNow()
             }
+        }
+
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            val msg = error.cause?.message ?: error.message ?: error.errorCodeName
+            Log.e(TAG, "ReadAloud playback error: $msg", error)
+            LogManager.log("ReadAloud", "Playback error (${error.errorCodeName}): $msg")
+            _state.update { it.copy(isPlaying = false, playbackError = msg) }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -117,7 +127,11 @@ class ReadAloudSessionController(
         pendingStartSpan = initialSpan
         pendingAutoPlay = autoPlay
 
-        _state.update { it.copy(totalDurationMs = smilIndex.totalDurationMs) }
+        LogManager.log(
+            "ReadAloud",
+            "attachAndLoad(bookId=$bookId, tracks=${smilIndex.tracks.size}, spans=${smilIndex.allSpans.size}, autoPlay=$autoPlay)"
+        )
+        _state.update { it.copy(totalDurationMs = smilIndex.totalDurationMs, playbackError = null) }
 
         val existing = mediaController
         if (existing != null) {
@@ -126,6 +140,7 @@ class ReadAloudSessionController(
         }
 
         controllerFuture = PlaybackService.buildController(appContext) { controller ->
+            LogManager.log("ReadAloud", "MediaController connected to PlaybackService")
             mediaController = controller
             controller.addListener(playerListener)
             _state.update {
@@ -170,6 +185,10 @@ class ReadAloudSessionController(
 
             val startTrack = pendingStartSpan?.trackIndex ?: 0
             val startPosMs = pendingStartSpan?.clipBeginMs ?: 0L
+            LogManager.log(
+                "ReadAloud",
+                "Preparing ${mediaItems.size} epubzip tracks (startTrack=$startTrack, startPosMs=$startPosMs, firstEntry=${index.tracks.firstOrNull()?.audioEntryPath})"
+            )
             controller.setMediaItems(mediaItems, startTrack, startPosMs)
             controller.prepare()
             if (pendingAutoPlay) {
@@ -187,7 +206,12 @@ class ReadAloudSessionController(
     }
 
     fun play() {
-        val controller = mediaController ?: return
+        val controller = mediaController
+        if (controller == null) {
+            pendingAutoPlay = true
+            return
+        }
+        _state.update { it.copy(playbackError = null) }
         if (!state.value.isLoaded) {
             pendingAutoPlay = true
             loadPlaylistIfNeeded(controller)
@@ -197,12 +221,17 @@ class ReadAloudSessionController(
     }
 
     fun pause() {
+        pendingAutoPlay = false
         mediaController?.pause()
     }
 
     fun togglePlayPause() {
-        val controller = mediaController ?: return
-        if (controller.isPlaying) controller.pause() else play()
+        val controller = mediaController
+        if (controller == null) {
+            pendingAutoPlay = !pendingAutoPlay
+            return
+        }
+        if (controller.isPlaying) pause() else play()
     }
 
     fun seekToSpan(span: SmilSpan, playAfterSeek: Boolean = true) {
